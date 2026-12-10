@@ -60,7 +60,7 @@
     .grid-drop-badge {
       padding: 3px 8px;
       border-radius: var(--desk-radius-pill);
-      background: oklch(12% 0.005 255 / 0.92);
+      background: var(--desk-drawer);
       border: 1px solid var(--desk-edge);
       font-family: var(--desk-mono);
       font-size: 11px;
@@ -139,7 +139,7 @@
     .edit-name-tag {
       padding: 3px 9px;
       border-radius: var(--desk-radius-pill);
-      background: oklch(12% 0.005 255 / 0.92);
+      background: var(--desk-drawer);
       border: 1px solid var(--desk-edge);
       font-size: 11px;
       font-weight: 500;
@@ -152,7 +152,7 @@
     .edit-size-pill {
       padding: 2px 7px;
       border-radius: var(--desk-radius-pill);
-      background: oklch(12% 0.005 255 / 0.92);
+      background: var(--desk-drawer);
       border: 1px solid var(--desk-edge);
       font-family: var(--desk-mono);
       font-size: 10px;
@@ -226,7 +226,7 @@
       gap: 3px;
       padding: 2px;
       border-radius: var(--desk-radius-pill);
-      background: oklch(12% 0.005 255 / 0.92);
+      background: var(--desk-drawer);
       border: 1px solid var(--desk-edge);
     }
 
@@ -263,7 +263,7 @@
       z-index: 250;
       padding: 6px 8px 6px 14px;
       border-radius: var(--desk-radius-panel);
-      background: oklch(13% 0.005 255 / 0.96);
+      background: var(--desk-drawer);
       border: 1px solid var(--desk-edge);
       box-shadow: inset 0 1px 0 var(--desk-specular);
       display: flex;
@@ -393,7 +393,7 @@
       width: 560px;
       max-width: calc(100vw - 32px);
       border-radius: var(--desk-radius-panel);
-      background: oklch(13.5% 0.005 255 / 0.96);
+      background: var(--desk-drawer);
       border: 1px solid var(--desk-edge);
       box-shadow: inset 0 1px 0 var(--desk-specular);
       backdrop-filter: blur(22px);
@@ -461,12 +461,12 @@
 
     .studio-tab:hover {
       color: var(--desk-ink);
-      background: oklch(100% 0 0 / 0.03);
+      background: var(--desk-island-hover);
     }
 
     .studio-tab[aria-selected="true"] {
       color: var(--desk-ink);
-      background: oklch(100% 0 0 / 0.05);
+      background: var(--desk-island-active);
     }
 
     .studio-tab::after {
@@ -633,35 +633,162 @@
       cursor: pointer;
     }
 
-    .swatch-row {
-      display: flex;
-      gap: 8px;
+    .theme-presets-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 6px;
     }
 
-    .swatch-btn {
-      flex: 1;
+    .theme-preset-btn {
       padding: 8px 6px;
       border-radius: var(--desk-radius-pill);
       background: var(--desk-island-deep);
       border: 1px solid var(--desk-divider);
       display: flex;
       align-items: center;
-      justify-content: center;
-      gap: 6px;
-      font-size: 12px;
+      justify-content: flex-start;
+      gap: 7px;
+      font-size: 11.5px;
       color: var(--desk-ink-2);
+      transition: background-color var(--desk-dur-micro) var(--desk-ease), border-color var(--desk-dur-micro) var(--desk-ease), color var(--desk-dur-micro) var(--desk-ease);
     }
 
-    .swatch-btn[aria-pressed="true"] {
+    .theme-preset-btn:hover {
+      background: var(--desk-island-hover);
+      border-color: var(--desk-edge);
+      color: var(--desk-ink);
+    }
+
+    .theme-preset-btn[aria-pressed="true"] {
       border-color: var(--desk-accent);
       background: var(--desk-island-active);
       color: var(--desk-ink);
     }
 
-    .swatch-dot {
-      width: 11px;
-      height: 11px;
+    .theme-duo-dot {
+      width: 16px;
+      height: 16px;
       border-radius: 50%;
+      flex-shrink: 0;
+      border: 1px solid var(--desk-edge);
+    }
+
+    .wallpaper-swatches {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .wallpaper-swatches[hidden] {
+      display: none;
+    }
+
+    .wp-swatch-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: var(--desk-radius-pill);
+      background: var(--desk-island-deep);
+      border: 1px solid var(--desk-divider);
+      font-size: 11px;
+      color: var(--desk-ink-2);
+    }
+
+    .wp-swatch-btn:hover {
+      background: var(--desk-island-hover);
+      border-color: var(--desk-edge);
+    }
+
+    .wp-swatch-btn[aria-pressed="true"] {
+      border-color: var(--desk-accent);
+      background: var(--desk-island-active);
+      color: var(--desk-ink);
+    }
+
+    .theme-hue-range {
+      -webkit-appearance: none;
+      appearance: none;
+      flex: 1;
+      height: 8px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #de6e6e, #d4a657, #68c273, #52b5c7, #7288e3, #c46ecf, #de6e6e);
+      outline: none;
+      cursor: pointer;
+    }
+
+    .theme-hue-range::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 15px;
+      height: 15px;
+      border-radius: 50%;
+      background: var(--desk-accent);
+      border: 2px solid var(--desk-ink);
+      cursor: pointer;
+    }
+
+    .hex-input-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .hex-dot-preview {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      border: 1px solid var(--desk-edge);
+      flex-shrink: 0;
+    }
+
+    .saved-themes-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .saved-theme-chip {
+      display: inline-flex;
+      align-items: center;
+      border-radius: var(--desk-radius-pill);
+      background: var(--desk-island-deep);
+      border: 1px solid var(--desk-divider);
+      overflow: hidden;
+    }
+
+    .saved-theme-apply {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 8px;
+      font-size: 11.5px;
+      color: var(--desk-ink-2);
+    }
+
+    .saved-theme-apply:hover {
+      background: var(--desk-island-hover);
+      color: var(--desk-ink);
+    }
+
+    .saved-theme-del {
+      padding: 5px 7px;
+      font-size: 12px;
+      color: var(--desk-muted);
+      border-left: 1px solid var(--desk-divider);
+    }
+
+    .saved-theme-del:hover {
+      background: var(--desk-island-hover);
+      color: var(--desk-danger);
+    }
+
+    .theme-save-bar {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
     }
 
     .seg-group {
@@ -692,7 +819,7 @@
       width: 36px;
       height: 20px;
       border-radius: 999px;
-      background: oklch(26% 0.006 255);
+      background: var(--desk-island-active);
       border: 1px solid var(--desk-edge);
       position: relative;
       cursor: pointer;
@@ -1100,25 +1227,130 @@
       </div>
 
       <div class="studio-group">
-        <span class="studio-group-title">Оттенок акцента</span>
-        <div class="swatch-row">
-          <button type="button" class="swatch-btn" data-cfg-accent="monochrome" aria-pressed="true">
-            <span class="swatch-dot" style="background: oklch(93% 0.004 255);"></span>
+        <div class="studio-group-head">
+          <span class="studio-group-title">Цветовая тема</span>
+          <button type="button" id="btn-theme-wallpaper" class="desk-btn">Подобрать под обои</button>
+        </div>
+
+        <div id="wallpaper-swatches" class="wallpaper-swatches" hidden></div>
+
+        <div class="theme-presets-grid">
+          <button type="button" class="theme-preset-btn" data-theme-preset="graphite" aria-pressed="true">
+            <span class="theme-duo-dot" style="background: linear-gradient(135deg, oklch(15.5% 0.005 255) 50%, oklch(93% 0.004 255) 50%);"></span>
             <span>Графит</span>
           </button>
-          <button type="button" class="swatch-btn" data-cfg-accent="steel" aria-pressed="false">
-            <span class="swatch-dot" style="background: oklch(80% 0.075 235);"></span>
+          <button type="button" class="theme-preset-btn" data-theme-preset="oled" aria-pressed="false">
+            <span class="theme-duo-dot" style="background: linear-gradient(135deg, oklch(6% 0.002 255) 50%, oklch(94% 0.004 255) 50%);"></span>
+            <span>OLED</span>
+          </button>
+          <button type="button" class="theme-preset-btn" data-theme-preset="light" aria-pressed="false">
+            <span class="theme-duo-dot" style="background: linear-gradient(135deg, oklch(94% 0.005 255) 50%, oklch(24% 0.005 255) 50%);"></span>
+            <span>Светлая</span>
+          </button>
+          <button type="button" class="theme-preset-btn" data-theme-preset="steel" aria-pressed="false">
+            <span class="theme-duo-dot" style="background: linear-gradient(135deg, oklch(16% 0.015 235) 50%, oklch(81% 0.079 235) 50%);"></span>
             <span>Сталь</span>
           </button>
-          <button type="button" class="swatch-btn" data-cfg-accent="warm" aria-pressed="false">
-            <span class="swatch-dot" style="background: oklch(88% 0.025 75);"></span>
-            <span>Песок</span>
-          </button>
-          <button type="button" class="swatch-btn" data-cfg-accent="amber" aria-pressed="false">
-            <span class="swatch-dot" style="background: oklch(83% 0.095 72);"></span>
+          <button type="button" class="theme-preset-btn" data-theme-preset="amber" aria-pressed="false">
+            <span class="theme-duo-dot" style="background: linear-gradient(135deg, oklch(16% 0.014 72) 50%, oklch(83% 0.101 72) 50%);"></span>
             <span>Янтарь</span>
           </button>
+          <button type="button" class="theme-preset-btn" data-theme-preset="moss" aria-pressed="false">
+            <span class="theme-duo-dot" style="background: linear-gradient(135deg, oklch(16% 0.014 148) 50%, oklch(79% 0.075 148) 50%);"></span>
+            <span>Мох</span>
+          </button>
+          <button type="button" class="theme-preset-btn" data-theme-preset="oxide" aria-pressed="false">
+            <span class="theme-duo-dot" style="background: linear-gradient(135deg, oklch(16% 0.014 26) 50%, oklch(75% 0.105 26) 50%);"></span>
+            <span>Оксид</span>
+          </button>
         </div>
+
+        <details class="studio-adv">
+          <summary>Тонкая настройка палитры</summary>
+          <div style="margin-top: 10px; display: flex; flex-direction: column; gap: 8px;">
+            <div class="studio-row">
+              <span class="studio-row-title">Тон поверхности</span>
+              <div class="seg-group">
+                <button type="button" class="seg-btn" data-theme-tone="dark" aria-pressed="true">Тёмная</button>
+                <button type="button" class="seg-btn" data-theme-tone="oled" aria-pressed="false">OLED</button>
+                <button type="button" class="seg-btn" data-theme-tone="light" aria-pressed="false">Светлая</button>
+              </div>
+            </div>
+
+            <div class="studio-row">
+              <div class="studio-row-label">
+                <span class="studio-row-title">Оттенок и HEX</span>
+              </div>
+              <div class="slider-wrap" style="min-width: 240px;">
+                <input id="cfg-theme-hue" class="theme-hue-range" type="range" min="0" max="359" step="1" />
+                <div class="hex-input-wrap">
+                  <span id="cfg-theme-hex-dot" class="hex-dot-preview"></span>
+                  <input id="cfg-theme-hex" class="field-input desk-mono" type="text" maxlength="7" style="width: 78px; height: 26px; font-size: 11px;" />
+                </div>
+              </div>
+            </div>
+
+            <div class="studio-row">
+              <span class="studio-row-title">Насыщенность акцента</span>
+              <div class="slider-wrap">
+                <input id="cfg-theme-chroma" class="desk-range" type="range" min="0" max="100" step="1" />
+                <span id="cfg-theme-chroma-val" class="desk-note">0%</span>
+              </div>
+            </div>
+
+            <div class="studio-row">
+              <span class="studio-row-title">Яркость акцента</span>
+              <div class="slider-wrap">
+                <input id="cfg-theme-lightness" class="desk-range" type="range" min="30" max="96" step="1" />
+                <span id="cfg-theme-lightness-val" class="desk-note">93%</span>
+              </div>
+            </div>
+
+            <div class="studio-row">
+              <div class="studio-row-label">
+                <span class="studio-row-title">Тонировка карточек</span>
+                <span class="studio-row-desc">Лёгкий подтон фона в цвет акцента</span>
+              </div>
+              <div class="slider-wrap">
+                <input id="cfg-theme-tint" class="desk-range" type="range" min="0" max="100" step="1" />
+                <span id="cfg-theme-tint-val" class="desk-note">0%</span>
+              </div>
+            </div>
+
+            <div class="studio-row">
+              <span class="studio-row-title">Контраст рамок</span>
+              <div class="slider-wrap">
+                <input id="cfg-theme-border" class="desk-range" type="range" min="0" max="100" step="1" />
+                <span id="cfg-theme-border-val" class="desk-note">45%</span>
+              </div>
+            </div>
+
+            <label class="studio-row">
+              <span class="studio-row-title">Рамки в тон акцента</span>
+              <input id="cfg-theme-accent-borders" class="switch-inp" type="checkbox" />
+            </label>
+          </div>
+        </details>
+
+        <details class="studio-adv">
+          <summary>Мои профили и обмен кодом темы</summary>
+          <div style="margin-top: 10px; display: flex; flex-direction: column; gap: 10px;">
+            <div id="saved-themes-list" class="saved-themes-list"></div>
+
+            <div class="theme-save-bar">
+              <input id="new-theme-name" class="field-input" type="text" maxlength="24" placeholder="Название профиля..." style="flex: 1; min-width: 140px;" />
+              <button type="button" id="btn-save-theme" class="desk-btn desk-btn--primary">Сохранить</button>
+              <button type="button" id="btn-copy-theme" class="desk-btn">Копировать код</button>
+              <button type="button" id="btn-import-theme" class="desk-btn">Вставить код</button>
+            </div>
+
+            <div id="theme-import-box" class="theme-save-bar" hidden>
+              <input id="theme-import-input" class="field-input desk-mono" type="text" placeholder="GD1:..." style="flex: 1; font-size: 11px;" />
+              <button type="button" id="btn-apply-import-theme" class="desk-btn desk-btn--primary">Применить</button>
+            </div>
+            <div id="theme-share-status" class="desk-note" hidden></div>
+          </div>
+        </details>
       </div>
 
       <div class="studio-group">
@@ -2116,6 +2348,173 @@
       }
     }
 
+    function ensureThemeConfig() {
+      if (!currentConfig) return window.__deskTheme.normalizeTheme(null);
+      currentConfig.theme = window.__deskTheme.normalizeTheme(currentConfig.theme, currentConfig.accent_preset);
+      return currentConfig.theme;
+    }
+
+    function applyThemeUpdate(patch, markCustom = true) {
+      const cur = ensureThemeConfig();
+      const next = window.__deskTheme.normalizeTheme({ ...cur, ...patch });
+      if (markCustom) next.preset = 'custom';
+      currentConfig.theme = next;
+      currentConfig.accent_preset = 'monochrome';
+      syncStudioControls();
+      persistConfigSoon();
+    }
+
+    function applyThemePreset(presetId) {
+      const presetObj = window.__deskTheme.PRESETS[presetId];
+      if (!presetObj || !currentConfig) return;
+      currentConfig.theme = { ...presetObj };
+      currentConfig.accent_preset = 'monochrome';
+      syncStudioControls();
+      persistConfigSoon();
+    }
+
+    function showThemeShareStatus(msg) {
+      const el = document.getElementById('theme-share-status');
+      if (!el) return;
+      el.textContent = msg;
+      el.hidden = false;
+      clearTimeout(el._timer);
+      el._timer = setTimeout(() => { el.hidden = true; }, 2600);
+    }
+
+    function renderSavedThemes() {
+      const listEl = document.getElementById('saved-themes-list');
+      if (!listEl || !currentConfig) return;
+      listEl.innerHTML = '';
+      const profiles = Array.isArray(currentConfig.saved_themes) ? currentConfig.saved_themes : [];
+      if (profiles.length === 0) {
+        listEl.innerHTML = '<span class="desk-note" style="font-size: 11px;">Пока нет сохранённых профилей.</span>';
+        return;
+      }
+
+      profiles.forEach((p) => {
+        const chip = document.createElement('div');
+        chip.className = 'saved-theme-chip';
+        const pt = window.__deskTheme.normalizeTheme(p.theme);
+        const dotColor = window.__deskTheme.oklchToHex(pt.accent_lightness, pt.accent_chroma, pt.accent_hue);
+
+        const applyBtn = document.createElement('button');
+        applyBtn.type = 'button';
+        applyBtn.className = 'saved-theme-apply';
+        applyBtn.innerHTML = `<span class="hex-dot-preview" style="width: 10px; height: 10px; background: ${dotColor};"></span><span></span>`;
+        applyBtn.querySelector('span:last-child').textContent = p.name || 'Профиль';
+        applyBtn.addEventListener('click', () => {
+          currentConfig.theme = window.__deskTheme.normalizeTheme(p.theme);
+          if (Number.isFinite(Number(p.card_opacity))) {
+            currentConfig.card_opacity = Math.max(55, Math.min(100, Number(p.card_opacity)));
+          }
+          currentConfig.accent_preset = 'monochrome';
+          syncStudioControls();
+          persistConfigSoon();
+        });
+
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'saved-theme-del';
+        delBtn.title = 'Удалить профиль';
+        delBtn.textContent = '×';
+        delBtn.addEventListener('click', () => {
+          currentConfig.saved_themes = (currentConfig.saved_themes || []).filter((x) => x.id !== p.id);
+          renderSavedThemes();
+          persistConfigSoon();
+        });
+
+        chip.appendChild(applyBtn);
+        chip.appendChild(delBtn);
+        listEl.appendChild(chip);
+      });
+    }
+
+    function extractWallpaperSwatches() {
+      const wrap = document.getElementById('wallpaper-swatches');
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const cv = document.createElement('canvas');
+          cv.width = 32;
+          cv.height = 32;
+          const ctx = cv.getContext('2d');
+          ctx.drawImage(img, 0, 0, 32, 32);
+          const data = ctx.getImageData(0, 0, 32, 32).data;
+
+          const buckets = new Map();
+          for (let i = 0; i < data.length; i += 4) {
+            const r = data[i];
+            const g = data[i + 1];
+            const b = data[i + 2];
+            const lch = window.__deskTheme.rgbToOklch(r, g, b);
+            if (lch.l < 12 || lch.l > 94 || lch.c < 10) continue;
+            const bKey = Math.round(lch.h / 24) % 15;
+            const prev = buckets.get(bKey) || { count: 0, hSum: 0, cSum: 0, lSum: 0 };
+            prev.count += 1;
+            prev.hSum += lch.h;
+            prev.cSum += lch.c;
+            prev.lSum += lch.l;
+            buckets.set(bKey, prev);
+          }
+
+          const sorted = Array.from(buckets.values()).sort((a, b) => b.count - a.count);
+          const picked = [];
+          const curTheme = ensureThemeConfig();
+          const isLight = curTheme.tone === 'light';
+
+          for (const item of sorted) {
+            const avgH = Math.round(item.hSum / item.count) % 360;
+            const tooClose = picked.some((p) => {
+              const diff = Math.abs(p.h - avgH);
+              return Math.min(diff, 360 - diff) < 26;
+            });
+            if (tooClose) continue;
+            const avgC = Math.round(Math.max(28, Math.min(78, item.cSum / item.count)));
+            const targetL = isLight ? 44 : 78;
+            picked.push({ h: avgH, c: avgC, l: targetL });
+            if (picked.length >= 3) break;
+          }
+
+          if (picked.length === 0) {
+            picked.push({ h: 255, c: 8, l: isLight ? 30 : 88 });
+          }
+
+          wrap.innerHTML = '';
+          picked.forEach((sw, idx) => {
+            const hex = window.__deskTheme.oklchToHex(sw.l, sw.c, sw.h);
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'wp-swatch-btn';
+            btn.setAttribute('aria-pressed', idx === 0 ? 'true' : 'false');
+            btn.innerHTML = `<span class="hex-dot-preview" style="width: 11px; height: 11px; background: ${hex};"></span><span>Вариант ${idx + 1}</span>`;
+            btn.addEventListener('click', () => {
+              wrap.querySelectorAll('.wp-swatch-btn').forEach((b) => b.setAttribute('aria-pressed', b === btn ? 'true' : 'false'));
+              applyThemeUpdate({
+                preset: 'wallpaper',
+                accent_hue: sw.h,
+                accent_chroma: sw.c,
+                accent_lightness: sw.l,
+                surface_tint: 24
+              }, false);
+            });
+            wrap.appendChild(btn);
+          });
+          wrap.hidden = false;
+
+          const first = picked[0];
+          applyThemeUpdate({
+            preset: 'wallpaper',
+            accent_hue: first.h,
+            accent_chroma: first.c,
+            accent_lightness: first.l,
+            surface_tint: 24
+          }, false);
+        } catch (_) {}
+      };
+      img.src = `/api/wallpaper?t=${Date.now()}`;
+    }
+
     // === Боковая Студия Настроек ===
     function syncStudioControls() {
       if (!currentConfig) return;
@@ -2132,9 +2531,34 @@
       document.getElementById('cfg-padding').value = pad;
       document.getElementById('cfg-padding-val').textContent = `${pad} px`;
 
-      document.querySelectorAll('[data-cfg-accent]').forEach((b) => {
-        b.setAttribute('aria-pressed', b.dataset.cfgAccent === (currentConfig.accent_preset || 'monochrome') ? 'true' : 'false');
+      const theme = ensureThemeConfig();
+      document.querySelectorAll('[data-theme-preset]').forEach((b) => {
+        b.setAttribute('aria-pressed', b.dataset.themePreset === theme.preset ? 'true' : 'false');
       });
+      document.querySelectorAll('[data-theme-tone]').forEach((b) => {
+        b.setAttribute('aria-pressed', b.dataset.themeTone === theme.tone ? 'true' : 'false');
+      });
+
+      document.getElementById('cfg-theme-hue').value = theme.accent_hue;
+      document.getElementById('cfg-theme-chroma').value = theme.accent_chroma;
+      document.getElementById('cfg-theme-chroma-val').textContent = `${theme.accent_chroma}%`;
+      document.getElementById('cfg-theme-lightness').value = theme.accent_lightness;
+      document.getElementById('cfg-theme-lightness-val').textContent = `${theme.accent_lightness}%`;
+      document.getElementById('cfg-theme-tint').value = theme.surface_tint;
+      document.getElementById('cfg-theme-tint-val').textContent = `${theme.surface_tint}%`;
+      document.getElementById('cfg-theme-border').value = theme.border_strength;
+      document.getElementById('cfg-theme-border-val').textContent = `${theme.border_strength}%`;
+      document.getElementById('cfg-theme-accent-borders').checked = Boolean(theme.accent_borders);
+
+      const hexStr = window.__deskTheme.oklchToHex(theme.accent_lightness, theme.accent_chroma, theme.accent_hue);
+      const hexInp = document.getElementById('cfg-theme-hex');
+      if (hexInp && document.activeElement !== hexInp) {
+        hexInp.value = hexStr;
+      }
+      const hexDot = document.getElementById('cfg-theme-hex-dot');
+      if (hexDot) hexDot.style.background = hexStr;
+
+      renderSavedThemes();
 
       document.querySelectorAll('[data-cfg-scale]').forEach((b) => {
         b.setAttribute('aria-pressed', b.dataset.cfgScale === (currentConfig.ui_scale || 'normal') ? 'true' : 'false');
@@ -2531,12 +2955,110 @@
       persistConfigSoon();
     });
 
-    document.querySelectorAll('[data-cfg-accent]').forEach((btn) => {
+    document.querySelectorAll('[data-theme-preset]').forEach((btn) => {
+      btn.addEventListener('click', () => applyThemePreset(btn.dataset.themePreset));
+    });
+
+    document.getElementById('btn-theme-wallpaper').addEventListener('click', extractWallpaperSwatches);
+
+    document.querySelectorAll('[data-theme-tone]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        currentConfig.accent_preset = btn.dataset.cfgAccent;
-        syncStudioControls();
-        persistConfigSoon();
+        const nextTone = btn.dataset.themeTone;
+        const cur = ensureThemeConfig();
+        let nextLight = cur.accent_lightness;
+        if (nextTone === 'light' && nextLight > 62) nextLight = 32;
+        if (nextTone !== 'light' && nextLight < 64) nextLight = 86;
+        applyThemeUpdate({ tone: nextTone, accent_lightness: nextLight });
       });
+    });
+
+    document.getElementById('cfg-theme-hue').addEventListener('input', (e) => {
+      const h = Number(e.target.value);
+      const cur = ensureThemeConfig();
+      const nextC = cur.accent_chroma < 10 ? 38 : cur.accent_chroma;
+      applyThemeUpdate({ accent_hue: h, accent_chroma: nextC });
+    });
+
+    document.getElementById('cfg-theme-chroma').addEventListener('input', (e) => {
+      applyThemeUpdate({ accent_chroma: Number(e.target.value) });
+    });
+
+    document.getElementById('cfg-theme-lightness').addEventListener('input', (e) => {
+      applyThemeUpdate({ accent_lightness: Number(e.target.value) });
+    });
+
+    document.getElementById('cfg-theme-tint').addEventListener('input', (e) => {
+      applyThemeUpdate({ surface_tint: Number(e.target.value) });
+    });
+
+    document.getElementById('cfg-theme-border').addEventListener('input', (e) => {
+      applyThemeUpdate({ border_strength: Number(e.target.value) });
+    });
+
+    document.getElementById('cfg-theme-accent-borders').addEventListener('change', (e) => {
+      applyThemeUpdate({ accent_borders: e.target.checked });
+    });
+
+    document.getElementById('cfg-theme-hex').addEventListener('input', (e) => {
+      const parsed = window.__deskTheme.hexToOklch(e.target.value);
+      if (!parsed) return;
+      applyThemeUpdate({
+        accent_hue: parsed.h,
+        accent_chroma: parsed.c,
+        accent_lightness: Math.max(30, Math.min(96, parsed.l))
+      });
+    });
+
+    document.getElementById('btn-save-theme').addEventListener('click', () => {
+      if (!currentConfig) return;
+      const inp = document.getElementById('new-theme-name');
+      const name = (inp.value || '').trim() || `Профиль ${(currentConfig.saved_themes || []).length + 1}`;
+      if (!Array.isArray(currentConfig.saved_themes)) currentConfig.saved_themes = [];
+      currentConfig.saved_themes.push({
+        id: `th_${Date.now().toString(36)}`,
+        name: name.slice(0, 24),
+        theme: { ...ensureThemeConfig() },
+        card_opacity: Number(currentConfig.card_opacity ?? 92)
+      });
+      if (currentConfig.saved_themes.length > 24) {
+        currentConfig.saved_themes = currentConfig.saved_themes.slice(-24);
+      }
+      inp.value = '';
+      renderSavedThemes();
+      persistConfigSoon();
+      showThemeShareStatus('Профиль сохранён');
+    });
+
+    document.getElementById('btn-copy-theme').addEventListener('click', async () => {
+      if (!currentConfig) return;
+      const code = window.__deskTheme.encodeThemeCode(ensureThemeConfig(), currentConfig.card_opacity);
+      await window.__deskHost.callNative('shell', 'clipboard.copy', { text: code });
+      showThemeShareStatus('Код темы скопирован в буфер');
+    });
+
+    document.getElementById('btn-import-theme').addEventListener('click', () => {
+      const box = document.getElementById('theme-import-box');
+      box.hidden = !box.hidden;
+      if (!box.hidden) {
+        document.getElementById('theme-import-input').focus();
+      }
+    });
+
+    document.getElementById('btn-apply-import-theme').addEventListener('click', () => {
+      const inp = document.getElementById('theme-import-input');
+      const decoded = window.__deskTheme.decodeThemeCode(inp.value);
+      if (!decoded) {
+        showThemeShareStatus('Неверный код темы');
+        return;
+      }
+      currentConfig.theme = decoded.theme;
+      currentConfig.card_opacity = decoded.card_opacity;
+      currentConfig.accent_preset = 'monochrome';
+      inp.value = '';
+      document.getElementById('theme-import-box').hidden = true;
+      syncStudioControls();
+      persistConfigSoon();
+      showThemeShareStatus('Тема применена');
     });
 
     document.querySelectorAll('[data-cfg-scale]').forEach((btn) => {
@@ -2636,6 +3158,8 @@
       const res = await window.__deskHost.callNative('shell', 'config.reset');
       if (res?.config) {
         currentConfig = res.config;
+        document.getElementById('wallpaper-swatches').hidden = true;
+        document.getElementById('theme-import-box').hidden = true;
         window.__deskHost.setConfigLocal(currentConfig);
         computeStageGeometry();
         renderGridWidgets();
@@ -2766,6 +3290,13 @@
           fetch('/api/geometry', { cache: 'no-store' }).then((r) => r.json())
         ]);
         currentConfig = cfgRes;
+        if (
+          currentConfig?.theme?.preset === 'graphite' &&
+          Number(currentConfig.theme.accent_chroma || 0) === 0 &&
+          ['steel', 'warm', 'amber'].includes(currentConfig.accent_preset)
+        ) {
+          currentConfig.theme = window.__deskTheme.normalizeTheme(null, currentConfig.accent_preset);
+        }
         currentGeom = geomRes;
         window.__deskHost.setConfigLocal(currentConfig);
         computeStageGeometry();

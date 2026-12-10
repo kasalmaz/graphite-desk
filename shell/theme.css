@@ -48,6 +48,11 @@
   --desk-dur-short: 220ms;
   --desk-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --desk-font-size: 14px;
+  color-scheme: dark;
+}
+
+[data-tone="light"] {
+  color-scheme: light;
 }
 
 [data-scale="compact"] {
