@@ -1144,6 +1144,7 @@
     let editMode = false;
     let lastRegionKey = '';
     let saveTimer = null;
+    let isLocalConfigUpdate = false;
     let draggingState = null;
 
     // Строим ячейки-подсказки для режима редактирования
@@ -1318,15 +1319,20 @@
 
     function persistConfigSoon() {
       if (!currentConfig) return;
+      isLocalConfigUpdate = true;
       window.__deskHost.setConfigLocal(currentConfig);
       const badge = document.getElementById('studio-save-status');
       if (badge) badge.textContent = 'Сохранение...';
       clearTimeout(saveTimer);
       saveTimer = setTimeout(async () => {
+        saveTimer = null;
         const res = await window.__deskHost.callNative('shell', 'config.save', { config: currentConfig });
         if (badge) {
           badge.textContent = res?.ok ? 'Сохранено' : 'Ошибка сохранения';
         }
+        setTimeout(() => {
+          if (!saveTimer) isLocalConfigUpdate = false;
+        }, 120);
       }, 140);
     }
 
@@ -1784,7 +1790,8 @@
           const sw = head.querySelector('.switch-inp');
           sw.checked = Boolean(cfg.enabled);
           sw.addEventListener('change', () => {
-            cfg.enabled = sw.checked;
+            const liveCfg = ensureWidgetConfigEntry(w);
+            liveCfg.enabled = sw.checked;
             renderGridWidgets();
             persistConfigSoon();
           });
@@ -1792,7 +1799,8 @@
           head.querySelectorAll('[data-wsz]').forEach((btn) => {
             btn.setAttribute('aria-pressed', cfg.size === btn.dataset.wsz ? 'true' : 'false');
             btn.addEventListener('click', () => {
-              cfg.size = btn.dataset.wsz;
+              const liveCfg = ensureWidgetConfigEntry(w);
+              liveCfg.size = btn.dataset.wsz;
               head.querySelectorAll('[data-wsz]').forEach((b) => {
                 b.setAttribute('aria-pressed', b === btn ? 'true' : 'false');
               });
@@ -1827,7 +1835,8 @@
                 inp.className = 'switch-inp';
                 inp.checked = Boolean(curVal);
                 inp.addEventListener('change', () => {
-                  cfg.settings[field.key] = inp.checked;
+                  const liveCfg = ensureWidgetConfigEntry(w);
+                  liveCfg.settings[field.key] = inp.checked;
                   persistConfigSoon();
                 });
                 wrap.appendChild(inp);
@@ -1843,7 +1852,8 @@
                 });
                 sel.value = String(curVal ?? '');
                 sel.addEventListener('change', () => {
-                  cfg.settings[field.key] = sel.value;
+                  const liveCfg = ensureWidgetConfigEntry(w);
+                  liveCfg.settings[field.key] = sel.value;
                   persistConfigSoon();
                 });
                 box.appendChild(sel);
@@ -1854,7 +1864,8 @@
                 inp.value = String(curVal ?? '');
                 if (field.placeholder) inp.placeholder = field.placeholder;
                 inp.addEventListener('input', () => {
-                  cfg.settings[field.key] = inp.value;
+                  const liveCfg = ensureWidgetConfigEntry(w);
+                  liveCfg.settings[field.key] = inp.value;
                   persistConfigSoon();
                 });
                 box.appendChild(inp);
@@ -1918,18 +1929,23 @@
         const visibleCount = desktopItems.filter((it) => !it.is_hidden && it.category === cat.id).length;
         countEl.textContent = String(visibleCount);
 
+        const findLiveCat = () => (currentConfig.dock.categories || []).find((c) => c.id === cat.id);
         nameInp.addEventListener('input', () => {
-          cat.name = nameInp.value;
+          const liveCat = findLiveCat();
+          if (liveCat) liveCat.name = nameInp.value;
           persistConfigSoon();
         });
         iconSel.addEventListener('change', () => {
-          cat.icon = iconSel.value;
+          const liveCat = findLiveCat();
+          if (liveCat) liveCat.icon = iconSel.value;
           persistConfigSoon();
         });
         delBtn.hidden = cats.length <= 1;
         delBtn.addEventListener('click', () => {
-          if (cats.length <= 1) return;
-          cats.splice(idx, 1);
+          const list = currentConfig.dock.categories || [];
+          if (list.length <= 1) return;
+          const curIdx = list.findIndex((c) => c.id === cat.id);
+          if (curIdx >= 0) list.splice(curIdx, 1);
           persistConfigSoon();
           setTimeout(loadDesktopItems, 180);
           renderAppsOrganizer();
@@ -2269,8 +2285,11 @@
         syncWindowRegions(true);
         setTimeout(() => syncWindowRegions(true), 250);
       } else if (event === 'config' && data) {
+        if (saveTimer || isLocalConfigUpdate) return;
         currentConfig = data;
         computeStageGeometry();
+        renderGridWidgets();
+        syncStudioControls();
         setTimeout(() => syncWindowRegions(false), 50);
       }
     });

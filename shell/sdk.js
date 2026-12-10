@@ -137,6 +137,11 @@
       setConfigLocal(cfg) {
         currentConfig = cfg;
         syncVisualTokens(cfg);
+        subscribers.forEach((cb) => {
+          try {
+            cb('config', cfg);
+          } catch (_) {}
+        });
       },
       syncFrameVisuals(frame) {
         try {
