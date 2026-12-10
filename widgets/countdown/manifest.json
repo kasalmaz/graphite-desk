@@ -10,8 +10,8 @@
   "default_size": "s",
   "sizes": {
     "s": [3, 3],
-    "m": [4, 3],
-    "l": [5, 4]
+    "m": [4, 4],
+    "l": [5, 5]
   },
   "permissions": [],
   "entry": "index.html",

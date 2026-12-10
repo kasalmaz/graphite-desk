@@ -1281,13 +1281,15 @@
       return entry;
     }
 
-    function resolveGridLayout() {
+    function resolveGridLayout(priorityWidgetId = null) {
       activeLayout.clear();
       if (!currentConfig) return;
       const grid = Array.from({ length: GRID_ROWS }, () => Array(GRID_COLS).fill(false));
       const gridWidgets = allWidgets.filter((w) => w.slot !== 'dock');
+      if (priorityWidgetId) {
+        gridWidgets.sort((a, b) => (a.id === priorityWidgetId ? -1 : b.id === priorityWidgetId ? 1 : 0));
+      }
 
-      // Сначала размещаем виджеты с уже заданной позицией, затем остальные
       gridWidgets.forEach((w) => {
         const cfg = ensureWidgetConfigEntry(w);
         if (!cfg.enabled) return;
@@ -1416,8 +1418,8 @@
       }
     }
 
-    function renderGridWidgets() {
-      resolveGridLayout();
+    function renderGridWidgets(priorityWidgetId = null) {
+      resolveGridLayout(priorityWidgetId);
 
       // Удаляем выключенные или удалённые виджеты
       const existingBoxes = new Map();
@@ -1476,8 +1478,9 @@
 
           overlay.querySelectorAll('[data-sz]').forEach((btn) => {
             btn.addEventListener('click', () => {
-              currentConfig.widgets[wid].size = btn.dataset.sz;
-              renderGridWidgets();
+              const liveCfg = ensureWidgetConfigEntry(w);
+              liveCfg.size = btn.dataset.sz;
+              renderGridWidgets(wid);
               renderWidgetsStudioTab();
               persistConfigSoon();
             });
@@ -1509,6 +1512,7 @@
 
       positionWidgetBoxes();
       setTimeout(() => syncWindowRegions(false), 80);
+      setTimeout(() => syncWindowRegions(true), 260);
     }
 
     function startWidgetDrag(wid, box, startEvent) {
@@ -1554,10 +1558,9 @@
         const { targetCol, targetRow } = draggingState;
         draggingState = null;
 
-        // Проверяем, не занято ли место; при наложении смещаем вытесненный или ставим через resolve
         currentConfig.widgets[wid].col = targetCol;
         currentConfig.widgets[wid].row = targetRow;
-        renderGridWidgets();
+        renderGridWidgets(wid);
         persistConfigSoon();
       };
 
@@ -1804,7 +1807,7 @@
               head.querySelectorAll('[data-wsz]').forEach((b) => {
                 b.setAttribute('aria-pressed', b === btn ? 'true' : 'false');
               });
-              renderGridWidgets();
+              renderGridWidgets(w.id);
               persistConfigSoon();
             });
           });

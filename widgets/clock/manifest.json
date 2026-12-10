@@ -9,9 +9,9 @@
   "default_row": 0,
   "default_size": "m",
   "sizes": {
-    "s": [3, 2],
+    "s": [3, 1],
     "m": [4, 2],
-    "l": [5, 3]
+    "l": [6, 3]
   },
   "permissions": ["storage"],
   "entry": "index.html",

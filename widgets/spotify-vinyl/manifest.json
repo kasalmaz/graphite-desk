@@ -9,7 +9,7 @@
   "default_row": 1,
   "default_size": "l",
   "sizes": {
-    "s": [4, 4],
+    "s": [3, 4],
     "m": [5, 5],
     "l": [6, 6]
   },
