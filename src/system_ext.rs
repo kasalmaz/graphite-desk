@@ -217,16 +217,124 @@ impl ShelfManager {
     }
 
     fn load_unlocked(&self) -> Vec<ShelfItem> {
-        let Ok(raw) = fs::read_to_string(&self.index_path) else {
-            return Vec::new();
-        };
-        let mut items: Vec<ShelfItem> = serde_json::from_str(&raw).unwrap_or_default();
+        let mut items: Vec<ShelfItem> = fs::read_to_string(&self.index_path)
+            .ok()
+            .and_then(|raw| serde_json::from_str(&raw).ok())
+            .unwrap_or_default();
+        let mut changed = false;
+
         let before = items.len();
         items.retain(|it| it.kind != "file" || Path::new(&it.stored_path).exists());
         if items.len() != before {
+            changed = true;
+        }
+
+        for it in &mut items {
+            if it.kind == "file" {
+                if let Ok(meta) = fs::metadata(&it.stored_path) {
+                    let size = if meta.is_file() { meta.len() } else { 0 };
+                    if it.size_bytes != size {
+                        it.size_bytes = size;
+                        changed = true;
+                    }
+                }
+            }
+        }
+
+        if let Ok(entries) = fs::read_dir(&self.shelf_dir) {
+            let mut known_paths: Vec<String> = items
+                .iter()
+                .filter(|it| it.kind == "file" && !it.stored_path.is_empty())
+                .map(|it| normalize_win_path(Path::new(&it.stored_path)))
+                .collect();
+
+            let mut discovered: Vec<(u64, ShelfItem)> = Vec::new();
+            for (idx, entry) in entries.flatten().enumerate() {
+                let path = entry.path();
+                let name = entry.file_name().to_string_lossy().to_string();
+                if name == "index.json" || name.starts_with('.') {
+                    continue;
+                }
+                let norm = normalize_win_path(&path);
+                if known_paths.iter().any(|k| k == &norm) {
+                    continue;
+                }
+                known_paths.push(norm);
+
+                let meta = fs::metadata(&path).ok();
+                let size_bytes = meta
+                    .as_ref()
+                    .map(|m| if m.is_file() { m.len() } else { 0 })
+                    .unwrap_or(0);
+                let ts = meta
+                    .as_ref()
+                    .and_then(|m| m.modified().ok())
+                    .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                    .map(|d| d.as_secs())
+                    .unwrap_or_else(unix_now);
+
+                discovered.push((
+                    ts,
+                    ShelfItem {
+                        id: format!("sh_{}_{}", unix_nanos(), idx),
+                        kind: "file".to_string(),
+                        name,
+                        size_bytes,
+                        stored_path: path.to_string_lossy().to_string(),
+                        text_preview: String::new(),
+                        added_ts: ts,
+                    },
+                ));
+            }
+
+            if !discovered.is_empty() {
+                discovered.sort_by(|a, b| b.0.cmp(&a.0));
+                for (_, item) in discovered.into_iter().rev() {
+                    items.insert(0, item);
+                }
+                changed = true;
+            }
+        }
+
+        if changed {
             self.save_unlocked(&items);
         }
         items
+    }
+
+    pub fn shelf_fingerprint(&self) -> u64 {
+        let mut hash: u64 = 14695981039346656037;
+        let Ok(entries) = fs::read_dir(&self.shelf_dir) else {
+            return hash;
+        };
+        let mut recs: Vec<(String, u64, u128)> = Vec::new();
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name == "index.json" || name.starts_with('.') {
+                continue;
+            }
+            let meta = entry.metadata().ok();
+            let len = meta.as_ref().map(|m| m.len()).unwrap_or(0);
+            let mtime = meta
+                .as_ref()
+                .and_then(|m| m.modified().ok())
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map(|d| d.as_millis())
+                .unwrap_or(0);
+            recs.push((name, len, mtime));
+        }
+        recs.sort_by(|a, b| a.0.cmp(&b.0));
+        for (name, len, mtime) in recs {
+            for &b in name.as_bytes() {
+                hash ^= b as u64;
+                hash = hash.wrapping_mul(1099511628211);
+            }
+            hash ^= len;
+            hash = hash.wrapping_mul(1099511628211);
+            hash ^= mtime as u64;
+            hash = hash.wrapping_mul(1099511628211);
+        }
+        hash
     }
 
     fn save_unlocked(&self, items: &[ShelfItem]) {
@@ -253,21 +361,27 @@ impl ShelfManager {
         let clean_name = sanitize_filename(file_name);
         let _g = self.lock.lock().unwrap();
         let _ = fs::create_dir_all(&self.shelf_dir);
+        let mut items = self.load_unlocked();
 
         let target_path = unique_path(&self.shelf_dir, &clean_name);
         fs::write(&target_path, &bytes).map_err(|e| format!("Ошибка записи файла: {e}"))?;
 
+        let actual_name = target_path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or(&clean_name)
+            .to_string();
+
         let item = ShelfItem {
             id: format!("sh_{}", unix_nanos()),
             kind: "file".to_string(),
-            name: clean_name,
+            name: actual_name,
             size_bytes: bytes.len() as u64,
             stored_path: target_path.to_string_lossy().to_string(),
             text_preview: String::new(),
             added_ts: unix_now(),
         };
 
-        let mut items = self.load_unlocked();
         items.insert(0, item.clone());
         self.save_unlocked(&items);
         Ok(item)
@@ -374,13 +488,13 @@ impl ShelfManager {
         let _g = self.lock.lock().unwrap();
         let mut items = self.load_unlocked();
         if let Some(pos) = items.iter().position(|it| it.id == id) {
-            let removed = items.remove(pos);
-            if removed.kind == "file" && !removed.stored_path.is_empty() {
-                let p = Path::new(&removed.stored_path);
-                if p.starts_with(&self.shelf_dir) {
-                    let _ = fs::remove_file(p);
+            if items[pos].kind == "file" && !items[pos].stored_path.is_empty() {
+                let p = Path::new(&items[pos].stored_path);
+                if is_inside_dir(p, &self.shelf_dir) {
+                    remove_path_with_retries(p)?;
                 }
             }
+            items.remove(pos);
             self.save_unlocked(&items);
         }
         Ok(())
@@ -388,15 +502,27 @@ impl ShelfManager {
 
     pub fn clear(&self) -> Result<(), String> {
         let _g = self.lock.lock().unwrap();
-        let items = self.load_unlocked();
-        for item in items {
-            if item.kind == "file" && !item.stored_path.is_empty() {
-                let p = Path::new(&item.stored_path);
-                if p.starts_with(&self.shelf_dir) {
-                    let _ = fs::remove_file(p);
+        let mut items = self.load_unlocked();
+        let mut failed_any = false;
+
+        if let Ok(entries) = fs::read_dir(&self.shelf_dir) {
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().to_string();
+                if name == "index.json" {
+                    continue;
+                }
+                if remove_path_with_retries(&entry.path()).is_err() {
+                    failed_any = true;
                 }
             }
         }
+
+        if failed_any {
+            items.retain(|it| it.kind == "file" && Path::new(&it.stored_path).exists());
+            self.save_unlocked(&items);
+            return Err("Часть файлов занята другой программой".into());
+        }
+
         self.save_unlocked(&[]);
         Ok(())
     }
@@ -473,6 +599,64 @@ pub fn set_autostart(enable: bool) -> Result<(), String> {
         }
         Ok(())
     }
+}
+
+fn normalize_win_path(p: &Path) -> String {
+    let resolved = fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let s = resolved.to_string_lossy().replace('/', "\\");
+    s.strip_prefix(r"\\?\")
+        .unwrap_or(&s)
+        .trim_end_matches('\\')
+        .to_lowercase()
+}
+
+fn is_inside_dir(path: &Path, dir: &Path) -> bool {
+    let norm_dir = normalize_win_path(dir);
+    let norm_path = normalize_win_path(path);
+    if norm_path.starts_with(&format!("{norm_dir}\\")) {
+        return true;
+    }
+    if let Some(parent) = path.parent() {
+        return normalize_win_path(parent) == norm_dir;
+    }
+    false
+}
+
+fn remove_path_with_retries(p: &Path) -> Result<(), String> {
+    if !p.exists() {
+        return Ok(());
+    }
+    let mut last_err = String::new();
+    for attempt in 0..5 {
+        if attempt > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(60));
+        }
+        if !p.exists() {
+            return Ok(());
+        }
+        let res = if p.is_dir() {
+            fs::remove_dir_all(p)
+        } else {
+            if let Ok(meta) = fs::metadata(p) {
+                let mut perms = meta.permissions();
+                if perms.readonly() {
+                    perms.set_readonly(false);
+                    let _ = fs::set_permissions(p, perms);
+                }
+            }
+            fs::remove_file(p)
+        };
+        match res {
+            Ok(()) => return Ok(()),
+            Err(e) => {
+                if !p.exists() {
+                    return Ok(());
+                }
+                last_err = e.to_string();
+            }
+        }
+    }
+    Err(format!("Файл занят другой программой: {last_err}"))
 }
 
 fn sanitize_filename(name: &str) -> String {
@@ -556,6 +740,33 @@ mod tests {
 
         mgr.clear().unwrap();
         assert!(mgr.list().is_empty());
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn shelf_syncs_external_changes_and_clears_orphans() {
+        let tmp = std::env::temp_dir().join(format!("gd_shelf_sync_{}", unix_nanos()));
+        let mgr = ShelfManager::new(&tmp);
+
+        let shelf_dir = tmp.join("storage").join("shelf");
+        let orphan_file = shelf_dir.join("external_orphan.txt");
+        fs::write(&orphan_file, b"orphan data").unwrap();
+
+        let items = mgr.list();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].name, "external_orphan.txt");
+
+        let orphan2 = shelf_dir.join("orphan2.bin");
+        fs::write(&orphan2, b"123").unwrap();
+        mgr.clear().unwrap();
+        assert!(!orphan_file.exists());
+        assert!(!orphan2.exists());
+        assert!(mgr.list().is_empty());
+
+        let item = mgr.add_file_base64("moved.txt", &STANDARD.encode(b"abc")).unwrap();
+        fs::remove_file(&item.stored_path).unwrap();
+        assert!(mgr.list().is_empty());
+
         let _ = fs::remove_dir_all(&tmp);
     }
 }

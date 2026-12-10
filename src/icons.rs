@@ -166,7 +166,7 @@ unsafe fn hbitmap_to_png(hbmp: HBITMAP) -> Option<Vec<u8>> {
     Some(encode_rgba_png(width, height, &rgba))
 }
 
-fn encode_rgba_png(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
+pub(crate) fn encode_rgba_png(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
     let row_bytes = (width as usize) * 4;
     let mut raw = Vec::with_capacity((row_bytes + 1) * (height as usize));
     for y in 0..(height as usize) {

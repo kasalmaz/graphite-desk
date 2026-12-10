@@ -41,6 +41,7 @@ enum AppEvent {
     SystemResume,
     WidgetsChanged,
     DesktopItemsChanged,
+    ShelfChanged,
     IpcMessage(String),
     MenuCommand(String),
     ResolveAsync(String, Value),
@@ -244,13 +245,15 @@ fn main() {
         }
     });
 
-    // Фоновый Hot Reload для папки widgets/ и Desktop
+    // Фоновый Hot Reload для папки widgets/, Desktop и storage/shelf/
     let watch_eng = Arc::clone(&engine);
+    let watch_shelf = Arc::clone(&shelf_mgr);
     let watch_q = Arc::clone(&queue);
     let watch_win = Arc::clone(&native_win);
     thread::spawn(move || {
         let mut last_w = watch_eng.widgets_fingerprint();
         let mut last_d = watch_eng.desktop_fingerprint();
+        let mut last_s = watch_shelf.shelf_fingerprint();
         loop {
             thread::sleep(Duration::from_secs(2));
             let cur_w = watch_eng.widgets_fingerprint();
@@ -262,6 +265,11 @@ fn main() {
             if cur_d != last_d {
                 last_d = cur_d;
                 push_event(&watch_q, &watch_win, AppEvent::DesktopItemsChanged);
+            }
+            let cur_s = watch_shelf.shelf_fingerprint();
+            if cur_s != last_s {
+                last_s = cur_s;
+                push_event(&watch_q, &watch_win, AppEvent::ShelfChanged);
             }
         }
     });
@@ -480,6 +488,11 @@ fn main() {
                     AppEvent::DesktopItemsChanged => {
                         let _ = webview.evaluate_script(
                             "window.__deskDispatch && window.__deskDispatch('desktop_items_changed', {});",
+                        );
+                    }
+                    AppEvent::ShelfChanged => {
+                        let _ = webview.evaluate_script(
+                            "window.__deskDispatch && window.__deskDispatch('shelf_changed', {});",
                         );
                     }
                     AppEvent::MenuCommand(id) => match id.as_str() {
