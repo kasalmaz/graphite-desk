@@ -205,6 +205,7 @@
   const settingsCbs = new Set();
   const desktopItemsCbs = new Set();
   const shelfChangedCbs = new Set();
+  const audioCbs = new Set();
 
   function getWidgetSettingsFromConfig(cfg) {
     return (cfg && cfg.widgets && cfg.widgets[widgetId] && cfg.widgets[widgetId].settings) || {};
@@ -232,6 +233,8 @@
         desktopItemsCbs.forEach((cb) => cb());
       } else if (event === 'shelf_changed') {
         shelfChangedCbs.forEach((cb) => cb());
+      } else if (event === 'audio' && data) {
+        audioCbs.forEach((cb) => cb(data));
       }
     });
   }
@@ -286,6 +289,10 @@
     onShelfChanged(cb) {
       shelfChangedCbs.add(cb);
       return () => shelfChangedCbs.delete(cb);
+    },
+    onAudio(cb) {
+      audioCbs.add(cb);
+      return () => audioCbs.delete(cb);
     },
     media: {
       playPause: () => host.callNative(widgetId, 'media.playPause'),

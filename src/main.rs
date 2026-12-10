@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod audio_viz;
 mod config;
 mod icons;
 mod media;
@@ -8,6 +9,7 @@ mod telemetry;
 mod widgets;
 mod win32_host;
 
+use audio_viz::{AudioFrame, AudioVisualizer};
 use config::AppConfig;
 use icons::IconCache;
 use media::{MediaCommand, MediaController};
@@ -42,6 +44,7 @@ enum AppEvent {
     WidgetsChanged,
     DesktopItemsChanged,
     ShelfChanged,
+    AudioFrame(AudioFrame),
     IpcMessage(String),
     MenuCommand(String),
     ResolveAsync(String, Value),
@@ -100,6 +103,37 @@ fn push_event(queue: &Arc<Mutex<VecDeque<AppEvent>>>, win: &NativeWindow, ev: Ap
         q.push_back(ev);
     }
     win.wake();
+}
+
+fn push_audio_frame(queue: &Arc<Mutex<VecDeque<AppEvent>>>, win: &NativeWindow, frame: AudioFrame) {
+    if let Ok(mut q) = queue.lock() {
+        if let Some(existing) = q.iter_mut().find(|ev| matches!(ev, AppEvent::AudioFrame(_))) {
+            *existing = AppEvent::AudioFrame(frame);
+            return;
+        }
+        q.push_back(AppEvent::AudioFrame(frame));
+    }
+    win.wake();
+}
+
+fn audio_viz_needed(cfg: &AppConfig) -> bool {
+    let Some(w) = cfg.widgets.get("spotify-vinyl") else {
+        return true;
+    };
+    if !w.enabled {
+        return false;
+    }
+    let glow = w
+        .settings
+        .get("eq_glow")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(true);
+    let waves = w
+        .settings
+        .get("eq_waves")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(true);
+    glow || waves
 }
 
 fn percent_decode(input: &str) -> String {
@@ -169,8 +203,13 @@ fn main() {
 
     let desktop_guard = Arc::new(DesktopGuard::new());
     let media_ctrl = Arc::new(MediaController::start());
+    let audio_viz = AudioVisualizer::start();
     let mut telemetry = TelemetryState::new();
     let mut clip_tracker = ClipboardTracker::new();
+
+    if let Ok(cfg) = app_config.lock() {
+        audio_viz.set_enabled(audio_viz_needed(&cfg));
+    }
 
     let mut geom: MonitorGeometry = win32_host::query_primary_geometry(None);
     let native_win = Arc::new(NativeWindow::create(&geom).expect("failed to create Win32 desktop host"));
@@ -270,6 +309,22 @@ fn main() {
             if cur_s != last_s {
                 last_s = cur_s;
                 push_event(&watch_q, &watch_win, AppEvent::ShelfChanged);
+            }
+        }
+    });
+
+    // Поток отправки спектра звука для эквалайзера (~30 FPS только пока играет музыка)
+    let viz_ref = Arc::clone(&audio_viz);
+    let viz_q = Arc::clone(&queue);
+    let viz_win = Arc::clone(&native_win);
+    thread::spawn(move || {
+        let mut prev_active = false;
+        loop {
+            thread::sleep(Duration::from_millis(33));
+            let frame = viz_ref.snapshot();
+            if frame.active || prev_active {
+                prev_active = frame.active;
+                push_audio_frame(&viz_q, &viz_win, frame);
             }
         }
     });
@@ -442,14 +497,15 @@ fn main() {
                     }
                     AppEvent::Tick => {
                         tick_count = tick_count.wrapping_add(1);
-                        let (pause_enabled, hide_icons) = app_config
+                        let (pause_enabled, hide_icons, need_viz) = app_config
                             .lock()
-                            .map(|c| (c.pause_on_fullscreen, c.hide_windows_icons))
-                            .unwrap_or((true, true));
+                            .map(|c| (c.pause_on_fullscreen, c.hide_windows_icons, audio_viz_needed(&c)))
+                            .unwrap_or((true, true, true));
                         if tick_count % 5 == 0 {
                             desktop_guard.ensure_synced(hide_icons);
                         }
                         let occluded = pause_enabled && win32_host::is_desktop_occluded(native_win.hwnd, &geom);
+                        audio_viz.set_enabled(!occluded && need_viz);
 
                         if occluded {
                             if !was_paused {
@@ -494,6 +550,16 @@ fn main() {
                         let _ = webview.evaluate_script(
                             "window.__deskDispatch && window.__deskDispatch('shelf_changed', {});",
                         );
+                    }
+                    AppEvent::AudioFrame(frame) => {
+                        if !was_paused {
+                            if let Ok(json_str) = serde_json::to_string(&frame) {
+                                let script = format!(
+                                    "window.__deskDispatch && window.__deskDispatch('audio', {json_str});"
+                                );
+                                let _ = webview.evaluate_script(&script);
+                            }
+                        }
                     }
                     AppEvent::MenuCommand(id) => match id.as_str() {
                         "quit" => {
@@ -664,6 +730,7 @@ fn main() {
                                                 true,
                                             );
                                         }
+                                        audio_viz.set_enabled(audio_viz_needed(&new_cfg));
                                         if let Ok(mut guard) = app_config.lock() {
                                             *guard = new_cfg.clone();
                                         }
@@ -695,6 +762,7 @@ fn main() {
                                 let _ = fresh.save(&engine.root_dir);
                                 let _ = system_ext::set_autostart(false);
                                 let _ = desktop_guard.hide_icons();
+                                audio_viz.set_enabled(audio_viz_needed(&fresh));
                                 if let Ok(mut guard) = app_config.lock() {
                                     *guard = fresh.clone();
                                 }
