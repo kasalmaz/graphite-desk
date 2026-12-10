@@ -132,11 +132,28 @@
     .vinyl-ring--2 { inset: 16%; }
     .vinyl-ring--3 { inset: 24%; }
 
+    :root[data-tone="light"] .vinyl {
+      background: conic-gradient(
+        from 0deg,
+        color-mix(in oklch, var(--desk-island-deep) 88%, var(--desk-ink) 12%) 0deg,
+        color-mix(in oklch, var(--desk-island) 94%, white 6%) 50deg,
+        color-mix(in oklch, var(--desk-island-deep) 88%, var(--desk-ink) 12%) 120deg,
+        color-mix(in oklch, var(--desk-island) 94%, white 6%) 180deg,
+        color-mix(in oklch, var(--desk-island-deep) 88%, var(--desk-ink) 12%) 245deg,
+        color-mix(in oklch, var(--desk-island) 94%, white 6%) 310deg,
+        color-mix(in oklch, var(--desk-island-deep) 88%, var(--desk-ink) 12%) 360deg
+      );
+      border-color: var(--desk-edge);
+    }
+    :root[data-tone="light"] .vinyl-ring {
+      border-color: var(--desk-edge);
+    }
+
     .album-core {
       width: 46%;
       height: 46%;
       border-radius: 50%;
-      background: oklch(24% 0.01 255);
+      background: var(--desk-island-active);
       border: 1px solid var(--desk-specular);
       overflow: hidden;
       display: flex;
@@ -170,7 +187,7 @@
       bottom: 10%;
       padding: 3px 10px;
       border-radius: 999px;
-      background: oklch(10% 0.004 255 / 0.9);
+      background: var(--desk-drawer);
       border: 1px solid var(--desk-edge);
       font-family: var(--desk-mono);
       font-size: clamp(10px, 2.2cqmin, 12px);
@@ -500,8 +517,20 @@
       img.src = dataUrl;
     }
 
+    function isLightTone() {
+      return document.documentElement.getAttribute('data-tone') === 'light';
+    }
+
+    function adaptVizRgbForTone(rgb) {
+      if (!isLightTone()) return rgb;
+      const lum = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+      if (lum <= 200) return rgb;
+      const scale = 155 / lum;
+      return [Math.round(rgb[0] * scale), Math.round(rgb[1] * scale), Math.round(rgb[2] * scale)];
+    }
+
     function pickColorRgb(kind) {
-      if (kind === 'mono') return [232, 235, 240];
+      if (kind === 'mono') return isLightTone() ? [48, 52, 58] : [232, 235, 240];
       if (kind === 'accent') return accentRgb;
       return hasCoverColor ? coverRgb : accentRgb;
     }
@@ -554,7 +583,8 @@
       // Слой 1: мягкое радиальное свечение за пластинкой
       const glowActive = cfg.eq_glow && smoothLevel > 0.008;
       if (cfg.cover_glow || glowActive) {
-        const glowRgb = cfg.cover_glow && hasCoverColor ? coverRgb : pickColorRgb(cfg.eq_color);
+        const rawGlow = cfg.cover_glow && hasCoverColor ? coverRgb : pickColorRgb(cfg.eq_color);
+        const glowRgb = adaptVizRgbForTone(rawGlow);
         const pulseScale = cfg.eq_glow ? (1.0 + bassVal * 0.14 + levelVal * 0.05) : 1.0;
         const outerR = Math.min(boxRadius * 0.99, discRadius * 1.32 * pulseScale);
         const innerR = discRadius * 0.72;
@@ -579,7 +609,7 @@
         if (advanceAnim) {
           wavePhase += 0.022 + bassVal * 0.025;
         }
-        const waveRgb = pickColorRgb(cfg.eq_color);
+        const waveRgb = adaptVizRgbForTone(pickColorRgb(cfg.eq_color));
         const dpr = Math.min(window.devicePixelRatio || 1, 2);
         const maxSwing = Math.max(4, boxRadius - discRadius - 4 * dpr);
         const baseR = discRadius + 2.5 * dpr;
