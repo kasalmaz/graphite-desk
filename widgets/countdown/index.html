@@ -26,6 +26,12 @@
       font-family: var(--desk-mono);
       font-size: 11px;
     }
+    .cal-grid[hidden],
+    .event-bar[hidden],
+    .countdown-hero[hidden],
+    #cal-head[hidden] {
+      display: none;
+    }
     .cal-dow {
       color: var(--desk-muted);
       padding-bottom: 2px;
@@ -69,32 +75,81 @@
       color: var(--desk-accent);
       flex-shrink: 0;
     }
+    .countdown-hero {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      gap: 6px;
+      padding: 8px;
+    }
+    .hero-days {
+      font-family: var(--desk-mono);
+      font-size: clamp(30px, 14vmin, 48px);
+      font-weight: 600;
+      line-height: 1;
+      color: var(--desk-accent);
+      font-variant-numeric: tabular-nums;
+    }
+    .hero-title {
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--desk-ink);
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .hero-date {
+      font-family: var(--desk-mono);
+      font-size: 11px;
+      color: var(--desk-muted);
+    }
   </style>
 </head>
 <body>
   <div class="desk-island cal-card">
-    <div class="desk-head" style="margin-bottom: 0;">
+    <div id="cal-head" class="desk-head" style="margin-bottom: 0;">
       <span id="cal-month" class="desk-title">Месяц</span>
       <span id="cal-year" class="desk-note">2026</span>
     </div>
 
     <div id="cal-grid" class="cal-grid"></div>
 
-    <div class="event-bar">
+    <div id="event-bar" class="event-bar">
       <span id="ev-name" class="event-name">Важная дата</span>
       <span id="ev-days" class="event-days">-- дн.</span>
+    </div>
+
+    <div id="countdown-hero" class="countdown-hero" hidden>
+      <div id="hero-days" class="hero-days">-- дн.</div>
+      <div id="hero-title" class="hero-title">Важная дата</div>
+      <div id="hero-date" class="hero-date">2027-01-01</div>
     </div>
   </div>
 
   <script src="/shell/sdk.js"></script>
   <script>
+    const calHead = document.getElementById('cal-head');
     const monthEl = document.getElementById('cal-month');
     const yearEl = document.getElementById('cal-year');
     const gridEl = document.getElementById('cal-grid');
+    const eventBar = document.getElementById('event-bar');
     const evNameEl = document.getElementById('ev-name');
     const evDaysEl = document.getElementById('ev-days');
+    const heroBox = document.getElementById('countdown-hero');
+    const heroDaysEl = document.getElementById('hero-days');
+    const heroTitleEl = document.getElementById('hero-title');
+    const heroDateEl = document.getElementById('hero-date');
 
-    let settings = { event_title: 'Важная дата', event_date: '2027-01-01' };
+    let settings = {
+      event_title: 'Важная дата',
+      event_date: '2027-01-01',
+      week_start: 'mon',
+      display_mode: 'both'
+    };
 
     function renderCalendar() {
       const now = new Date();
@@ -103,11 +158,15 @@
       yearEl.textContent = String(now.getFullYear());
 
       const first = new Date(now.getFullYear(), now.getMonth(), 1);
-      const startOffset = (first.getDay() + 6) % 7; // Пн = 0
+      const isSun = settings.week_start === 'sun';
+      const startOffset = isSun ? first.getDay() : (first.getDay() + 6) % 7;
       const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
 
       gridEl.innerHTML = '';
-      ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'].forEach((d) => {
+      const dows = isSun
+        ? ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб']
+        : ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
+      dows.forEach((d) => {
         const el = document.createElement('div');
         el.className = 'cal-dow';
         el.textContent = d;
@@ -129,23 +188,40 @@
     }
 
     function renderCountdown() {
-      evNameEl.textContent = settings.event_title || 'Событие';
-      const target = new Date(`${settings.event_date || '2027-01-01'}T00:00:00`);
-      if (isNaN(target.getTime())) {
-        evDaysEl.textContent = '-- дн.';
-        return;
+      const title = settings.event_title || 'Событие';
+      const dateStr = settings.event_date || '2027-01-01';
+      evNameEl.textContent = title;
+      heroTitleEl.textContent = title;
+      heroDateEl.textContent = dateStr;
+
+      const target = new Date(`${dateStr}T00:00:00`);
+      let label = '-- дн.';
+      if (!isNaN(target.getTime())) {
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        const diff = Math.ceil((target.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+        label = diff === 0 ? 'Сегодня' : (diff > 0 ? `${diff} дн.` : `${Math.abs(diff)} дн. назад`);
       }
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
-      const diff = Math.ceil((target.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
-      evDaysEl.textContent = diff === 0 ? 'Сегодня' : (diff > 0 ? `${diff} дн.` : `${Math.abs(diff)} дн. назад`);
+      evDaysEl.textContent = label;
+      heroDaysEl.textContent = label;
+    }
+
+    function applyDisplayMode() {
+      const mode = settings.display_mode || 'both';
+      calHead.hidden = mode === 'countdown';
+      gridEl.hidden = mode === 'countdown';
+      eventBar.hidden = mode !== 'both';
+      heroBox.hidden = mode !== 'countdown';
     }
 
     DeskAPI.onSettings((s) => {
       settings = { ...settings, ...(s || {}) };
+      applyDisplayMode();
+      renderCalendar();
       renderCountdown();
     });
 
+    applyDisplayMode();
     renderCalendar();
     renderCountdown();
     setInterval(renderCalendar, 60 * 60 * 1000);

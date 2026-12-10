@@ -15,5 +15,29 @@
   },
   "permissions": ["storage"],
   "entry": "index.html",
-  "settings_schema": []
+  "settings_schema": [
+    {
+      "key": "hide_input_bar",
+      "label": "Скрыть нижнюю строку ввода",
+      "kind": "toggle",
+      "default": false
+    },
+    {
+      "key": "sort_by",
+      "label": "Сортировка объектов",
+      "kind": "select",
+      "default": "newest",
+      "options": [
+        { "value": "newest", "label": "Новые сверху" },
+        { "value": "name", "label": "По имени" },
+        { "value": "size", "label": "По размеру" }
+      ]
+    },
+    {
+      "key": "compact_rows",
+      "label": "Компактные строки",
+      "kind": "toggle",
+      "default": false
+    }
+  ]
 }

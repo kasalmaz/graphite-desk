@@ -28,6 +28,27 @@
       "label": "Дата события",
       "kind": "date",
       "default": "2027-01-01"
+    },
+    {
+      "key": "week_start",
+      "label": "Начало недели",
+      "kind": "select",
+      "default": "mon",
+      "options": [
+        { "value": "mon", "label": "Понедельник" },
+        { "value": "sun", "label": "Воскресенье" }
+      ]
+    },
+    {
+      "key": "display_mode",
+      "label": "Режим отображения",
+      "kind": "select",
+      "default": "both",
+      "options": [
+        { "value": "both", "label": "Календарь и отсчёт" },
+        { "value": "calendar", "label": "Только календарь" },
+        { "value": "countdown", "label": "Только крупный отсчёт" }
+      ]
     }
   ]
 }

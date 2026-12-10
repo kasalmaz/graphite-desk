@@ -24,10 +24,32 @@
       "placeholder": "Авто или любой город..."
     },
     {
+      "key": "time_format",
+      "label": "Формат времени",
+      "kind": "select",
+      "default": "24h",
+      "options": [
+        { "value": "24h", "label": "24 часа" },
+        { "value": "12h", "label": "12 часов (AM/PM)" }
+      ]
+    },
+    {
       "key": "show_seconds",
       "label": "Показывать секунды",
       "kind": "toggle",
       "default": false
+    },
+    {
+      "key": "show_weather",
+      "label": "Показывать погоду",
+      "kind": "toggle",
+      "default": true
+    },
+    {
+      "key": "show_date",
+      "label": "Показывать дату и день недели",
+      "kind": "toggle",
+      "default": true
     },
     {
       "key": "focus_minutes",
@@ -39,6 +61,12 @@
         { "value": "25", "label": "25 минут" },
         { "value": "50", "label": "50 минут" }
       ]
+    },
+    {
+      "key": "focus_sound",
+      "label": "Звук по завершении фокуса",
+      "kind": "toggle",
+      "default": true
     }
   ]
 }

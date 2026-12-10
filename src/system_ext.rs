@@ -71,7 +71,7 @@ impl ClipboardTracker {
                         is_url,
                         ts: unix_now(),
                     });
-                    while self.history.len() > 12 {
+                    while self.history.len() > 25 {
                         self.history.pop_back();
                     }
                 }

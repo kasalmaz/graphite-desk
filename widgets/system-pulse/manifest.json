@@ -15,5 +15,46 @@
   },
   "permissions": [],
   "entry": "index.html",
-  "settings_schema": []
+  "settings_schema": [
+    {
+      "key": "show_battery",
+      "label": "Показывать заряд батареи",
+      "kind": "toggle",
+      "default": true
+    },
+    {
+      "key": "show_cpu",
+      "label": "Показывать CPU",
+      "kind": "toggle",
+      "default": true
+    },
+    {
+      "key": "show_ram",
+      "label": "Показывать ОЗУ",
+      "kind": "toggle",
+      "default": true
+    },
+    {
+      "key": "show_disks",
+      "label": "Показывать диски",
+      "kind": "toggle",
+      "default": true
+    },
+    {
+      "key": "disks_mode",
+      "label": "Какие диски выводить",
+      "kind": "select",
+      "default": "all",
+      "options": [
+        { "value": "all", "label": "Все диски" },
+        { "value": "c_only", "label": "Только диск C:" }
+      ]
+    },
+    {
+      "key": "warn_high_load",
+      "label": "Подсвечивать перегрузку (>85%)",
+      "kind": "toggle",
+      "default": true
+    }
+  ]
 }

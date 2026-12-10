@@ -90,6 +90,18 @@
       color: var(--desk-muted);
     }
 
+    .clock-date[hidden],
+    .weather-box[hidden] {
+      display: none;
+    }
+    .clock-ampm {
+      font-size: 0.34em;
+      letter-spacing: 0.04em;
+      color: var(--desk-muted);
+      margin-left: 6px;
+      vertical-align: baseline;
+    }
+
     @media (max-height: 135px) {
       .clock-card {
         padding: 10px 14px;
@@ -151,7 +163,7 @@
     <div id="pane-clock" class="clock-view">
       <div class="main-row">
         <time id="clock-time" class="clock-time">00:00</time>
-        <div class="weather-box">
+        <div id="weather-box" class="weather-box">
           <div id="weather-temp" class="weather-temp">--°</div>
           <div id="weather-desc" class="weather-desc">Загрузка погоды...</div>
           <div id="weather-city" class="weather-city">Москва</div>
@@ -178,6 +190,7 @@
   <script>
     const timeEl = document.getElementById('clock-time');
     const dateEl = document.getElementById('clock-date');
+    const weatherBox = document.getElementById('weather-box');
     const tempEl = document.getElementById('weather-temp');
     const descEl = document.getElementById('weather-desc');
     const cityEl = document.getElementById('weather-city');
@@ -188,7 +201,15 @@
     const focusToggle = document.getElementById('focus-toggle');
     const focusBar = document.getElementById('focus-bar');
 
-    let settings = { city: 'Авто', show_seconds: false, focus_minutes: '25' };
+    let settings = {
+      city: 'Авто',
+      time_format: '24h',
+      show_seconds: false,
+      show_weather: true,
+      show_date: true,
+      focus_minutes: '25',
+      focus_sound: true
+    };
     let lastLoadedCity = '';
     let weatherDebounceTimer = null;
     let focusTotalSec = 25 * 60;
@@ -245,17 +266,63 @@
 
     function renderClock() {
       const now = new Date();
-      const hh = String(now.getHours()).padStart(2, '0');
+      let h = now.getHours();
+      let ampm = '';
+      if (settings.time_format === '12h') {
+        ampm = h >= 12 ? 'PM' : 'AM';
+        h = h % 12 || 12;
+      }
+      const hh = String(h).padStart(2, '0');
       const mm = String(now.getMinutes()).padStart(2, '0');
       const ss = String(now.getSeconds()).padStart(2, '0');
-      timeEl.textContent = settings.show_seconds ? `${hh}:${mm}:${ss}` : `${hh}:${mm}`;
+      const base = settings.show_seconds ? `${hh}:${mm}:${ss}` : `${hh}:${mm}`;
 
-      const days = ['Воскресенье', 'Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота'];
-      const months = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
-      dateEl.textContent = `${days[now.getDay()]}, ${now.getDate()} ${months[now.getMonth()]}`;
+      if (ampm) {
+        timeEl.innerHTML = `${base}<span class="clock-ampm">${ampm}</span>`;
+      } else {
+        timeEl.textContent = base;
+      }
+
+      const showDate = settings.show_date !== false;
+      dateEl.hidden = !showDate;
+      if (showDate) {
+        const days = ['Воскресенье', 'Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота'];
+        const months = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+        dateEl.textContent = `${days[now.getDay()]}, ${now.getDate()} ${months[now.getMonth()]}`;
+      }
+    }
+
+    function playFocusDoneSound() {
+      if (settings.focus_sound === false) return;
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        const ctx = new AudioCtx();
+        const now = ctx.currentTime;
+        const notes = [587.33, 880.0];
+        notes.forEach((freq, idx) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, now + idx * 0.16);
+          gain.gain.setValueAtTime(0.0001, now + idx * 0.16);
+          gain.gain.exponentialRampToValueAtTime(0.16, now + idx * 0.16 + 0.03);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.16 + 0.45);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(now + idx * 0.16);
+          osc.stop(now + idx * 0.16 + 0.48);
+        });
+        setTimeout(() => ctx.close().catch(() => {}), 900);
+      } catch (_) {}
     }
 
     async function refreshWeather(force = false) {
+      if (settings.show_weather === false) {
+        weatherBox.hidden = true;
+        return;
+      }
+      weatherBox.hidden = false;
       const rawCity = (settings.city || 'Авто').trim();
       const cityName = (!rawCity || rawCity.toLowerCase() === 'авто') ? detectCityFromTimezone() : rawCity;
       if (!force && cityName === lastLoadedCity && tempEl.textContent !== '--°') return;
@@ -335,6 +402,7 @@
     DeskAPI.onSettings((s) => {
       const prevCity = settings.city;
       const prevMins = settings.focus_minutes;
+      const prevShowWeather = settings.show_weather;
       settings = { ...settings, ...(s || {}) };
       renderClock();
 
@@ -346,9 +414,14 @@
         }
         renderFocus();
       }
-      if ((settings.city || 'Авто') !== (prevCity || 'Авто')) {
-        clearTimeout(weatherDebounceTimer);
-        weatherDebounceTimer = setTimeout(() => refreshWeather(true), 450);
+      if (settings.show_weather === false) {
+        weatherBox.hidden = true;
+      } else {
+        weatherBox.hidden = false;
+        if (prevShowWeather === false || (settings.city || 'Авто') !== (prevCity || 'Авто')) {
+          clearTimeout(weatherDebounceTimer);
+          weatherDebounceTimer = setTimeout(() => refreshWeather(true), 450);
+        }
       }
     });
 
@@ -358,6 +431,7 @@
         focusRemainSec -= 1;
         if (focusRemainSec === 0) {
           focusRunning = false;
+          playFocusDoneSound();
         }
         renderFocus();
       }

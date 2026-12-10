@@ -229,6 +229,12 @@
     const clipListEl = document.getElementById('clip-list');
 
     let activeTab = 'tasks';
+    let notesSettings = {
+      default_tab: 'tasks',
+      clip_limit: '12',
+      done_tasks_behavior: 'keep'
+    };
+    let lastDefaultTabSetting = null;
     let state = {
       tasks: [
         { text: 'Разобрать ярлыки в Полке программ', done: false },
@@ -239,6 +245,17 @@
     };
     let liveClips = [];
     let padSaveTimer = null;
+
+    function switchTab(tab) {
+      activeTab = tab;
+      document.querySelectorAll('.tab-btn').forEach((b) => {
+        b.setAttribute('aria-selected', b.dataset.tab === tab ? 'true' : 'false');
+      });
+      document.getElementById('pane-tasks').hidden = activeTab !== 'tasks';
+      document.getElementById('pane-pad').hidden = activeTab !== 'pad';
+      document.getElementById('pane-clip').hidden = activeTab !== 'clip';
+      updateStatus();
+    }
 
     function saveState() {
       DeskAPI.storage.set(state);
@@ -251,18 +268,30 @@
       } else if (activeTab === 'pad') {
         statusEl.textContent = `${(state.padText || '').length} симв.`;
       } else {
-        statusEl.textContent = `${liveClips.length} копий`;
+        const limit = Math.max(1, Number(notesSettings.clip_limit) || 12);
+        statusEl.textContent = `${Math.min(liveClips.length, limit)} копий`;
       }
     }
 
     function renderTasks() {
       if (activeTab === 'tasks') updateStatus();
       taskListEl.innerHTML = '';
-      if (!state.tasks.length) {
-        taskListEl.innerHTML = '<div class="desk-note" style="padding: 6px 0;">Список задач пуст</div>';
+
+      let indexed = state.tasks.map((task, origIdx) => ({ task, origIdx }));
+      const behavior = notesSettings.done_tasks_behavior || 'keep';
+      if (behavior === 'hide') {
+        indexed = indexed.filter((x) => !x.task.done);
+      } else if (behavior === 'bottom') {
+        indexed.sort((a, b) => Number(Boolean(a.task.done)) - Number(Boolean(b.task.done)));
+      }
+
+      if (!indexed.length) {
+        const emptyTxt = state.tasks.length > 0 ? 'Все задачи выполнены' : 'Список задач пуст';
+        taskListEl.innerHTML = `<div class="desk-note" style="padding: 6px 0;">${emptyTxt}</div>`;
         return;
       }
-      state.tasks.forEach((task, idx) => {
+
+      indexed.forEach(({ task, origIdx }) => {
         const row = document.createElement('div');
         row.className = 'task-row';
 
@@ -273,7 +302,7 @@
         toggle.innerHTML = `<span class="task-box">${task.done ? '✓' : ''}</span><span class="task-text"></span>`;
         toggle.querySelector('.task-text').textContent = task.text;
         toggle.addEventListener('click', () => {
-          state.tasks[idx].done = !state.tasks[idx].done;
+          state.tasks[origIdx].done = !state.tasks[origIdx].done;
           saveState();
           renderTasks();
         });
@@ -283,7 +312,7 @@
         del.className = 'mini-icon-btn';
         del.textContent = '×';
         del.addEventListener('click', () => {
-          state.tasks.splice(idx, 1);
+          state.tasks.splice(origIdx, 1);
           saveState();
           renderTasks();
         });
@@ -298,10 +327,11 @@
       if (activeTab === 'clip') updateStatus();
       clipListEl.innerHTML = '';
 
+      const limit = Math.max(1, Number(notesSettings.clip_limit) || 12);
       const pinned = state.pinnedClips || [];
       const merged = [
         ...pinned.map((t) => ({ text: t, preview: t.replace(/\s+/g, ' '), pinned: true })),
-        ...liveClips.filter((c) => !pinned.includes(c.text)).map((c) => ({ text: c.text, preview: c.preview, pinned: false }))
+        ...liveClips.slice(0, limit).filter((c) => !pinned.includes(c.text)).map((c) => ({ text: c.text, preview: c.preview, pinned: false }))
       ];
 
       if (!merged.length) {
@@ -349,16 +379,7 @@
     }
 
     document.querySelectorAll('.tab-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        activeTab = btn.dataset.tab;
-        document.querySelectorAll('.tab-btn').forEach((b) => {
-          b.setAttribute('aria-selected', b === btn ? 'true' : 'false');
-        });
-        document.getElementById('pane-tasks').hidden = activeTab !== 'tasks';
-        document.getElementById('pane-pad').hidden = activeTab !== 'pad';
-        document.getElementById('pane-clip').hidden = activeTab !== 'clip';
-        updateStatus();
-      });
+      btn.addEventListener('click', () => switchTab(btn.dataset.tab));
     });
 
     taskFormEl.addEventListener('submit', (e) => {
@@ -385,6 +406,20 @@
         if (!Array.isArray(state.pinnedClips)) state.pinnedClips = [];
       }
       padArea.value = state.padText || '';
+      renderTasks();
+      renderClips();
+    });
+
+    DeskAPI.onSettings((s) => {
+      const next = { ...notesSettings, ...(s || {}) };
+      const tabSetting = next.default_tab || 'tasks';
+      if (tabSetting !== lastDefaultTabSetting) {
+        lastDefaultTabSetting = tabSetting;
+        if (['tasks', 'pad', 'clip'].includes(tabSetting)) {
+          switchTab(tabSetting);
+        }
+      }
+      notesSettings = next;
       renderTasks();
       renderClips();
     });

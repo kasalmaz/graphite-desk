@@ -79,6 +79,18 @@
       text-overflow: ellipsis;
     }
 
+    .stats-grid[hidden],
+    .stat-tile[hidden],
+    .disks-row[hidden] {
+      display: none;
+    }
+    .stat-val.is-warn,
+    .disk-warn {
+      color: var(--desk-danger);
+    }
+    .desk-meter-fill.is-warn {
+      background: var(--desk-danger);
+    }
     /* Диски */
     .disks-row {
       display: flex;
@@ -136,7 +148,7 @@
         </div>
       </div>
 
-      <div class="stat-tile">
+      <div id="cpu-tile" class="stat-tile">
         <div class="stat-top">
           <span class="stat-label">
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
@@ -152,7 +164,7 @@
         </div>
       </div>
 
-      <div class="stat-tile">
+      <div id="ram-tile" class="stat-tile">
         <div class="stat-top">
           <span class="stat-label">
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
@@ -176,6 +188,8 @@
   <script>
     const statsGrid = document.getElementById('stats-grid');
     const batTile = document.getElementById('bat-tile');
+    const cpuTile = document.getElementById('cpu-tile');
+    const ramTile = document.getElementById('ram-tile');
     const batFill = document.getElementById('bat-fill');
     const batMode = document.getElementById('bat-mode');
     const batVal = document.getElementById('bat-val');
@@ -188,37 +202,76 @@
     const disksRow = document.getElementById('disks-row');
 
     let lastDiskKey = '';
+    let lastSys = null;
+    let pulseSettings = {
+      show_battery: true,
+      show_cpu: true,
+      show_ram: true,
+      show_disks: true,
+      disks_mode: 'all',
+      warn_high_load: true
+    };
 
-    DeskAPI.onSystem((sys) => {
+    function renderSystem(sys) {
+      if (!sys) return;
+      lastSys = sys;
+
+      const warnEnabled = pulseSettings.warn_high_load !== false;
       const cpu = Math.max(0, Math.min(100, sys.cpu_percent || 0));
       const ram = Math.max(0, Math.min(100, sys.ram_percent || 0));
 
+      const hasBattery = typeof sys.battery_percent === 'number' && pulseSettings.show_battery !== false;
+      const showCpu = pulseSettings.show_cpu !== false;
+      const showRam = pulseSettings.show_ram !== false;
+
+      batTile.hidden = !hasBattery;
+      cpuTile.hidden = !showCpu;
+      ramTile.hidden = !showRam;
+
+      const visibleCount = (hasBattery ? 1 : 0) + (showCpu ? 1 : 0) + (showRam ? 1 : 0);
+      statsGrid.hidden = visibleCount === 0;
+      if (visibleCount > 0) {
+        statsGrid.style.gridTemplateColumns = `repeat(${visibleCount}, minmax(0, 1fr))`;
+      }
+
       cpuVal.textContent = `${cpu}%`;
       cpuBar.style.transform = `scaleX(${(cpu / 100).toFixed(2)})`;
+      cpuVal.classList.toggle('is-warn', warnEnabled && cpu >= 85);
+      cpuBar.classList.toggle('is-warn', warnEnabled && cpu >= 85);
 
       ramVal.textContent = `${ram}%`;
       ramBar.style.transform = `scaleX(${(ram / 100).toFixed(2)})`;
+      ramVal.classList.toggle('is-warn', warnEnabled && ram >= 85);
+      ramBar.classList.toggle('is-warn', warnEnabled && ram >= 85);
 
-      if (typeof sys.battery_percent === 'number') {
+      if (hasBattery) {
         const bp = Math.max(0, Math.min(100, sys.battery_percent));
-        batTile.hidden = false;
-        statsGrid.classList.remove('stats-grid--two');
         batMode.textContent = sys.battery_charging ? 'От сети' : 'Заряд';
         batVal.textContent = `${bp}%`;
         batFill.setAttribute('width', (14.6 * (bp / 100)).toFixed(1));
         batBar.style.transform = `scaleX(${(bp / 100).toFixed(2)})`;
-      } else {
-        batTile.hidden = true;
-        statsGrid.classList.add('stats-grid--two');
+        const lowBat = warnEnabled && !sys.battery_charging && bp <= 15;
+        batVal.classList.toggle('is-warn', lowBat);
+        batBar.classList.toggle('is-warn', lowBat);
       }
 
-      const disks = (sys.disks || []).slice(0, 3);
-      const key = JSON.stringify(disks);
+      const showDisks = pulseSettings.show_disks !== false;
+      disksRow.hidden = !showDisks;
+      if (!showDisks) return;
+
+      let disks = sys.disks || [];
+      if (pulseSettings.disks_mode === 'c_only') {
+        disks = disks.filter((d) => String(d.mount || '').toUpperCase().startsWith('C'));
+      }
+      disks = disks.slice(0, 3);
+
+      const key = JSON.stringify({ disks, warnEnabled });
       if (key === lastDiskKey) return;
       lastDiskKey = key;
 
       disksRow.innerHTML = '';
       disks.forEach((d) => {
+        const warnDisk = warnEnabled && (d.used_percent >= 90);
         const chip = document.createElement('div');
         chip.className = 'disk-chip';
         chip.innerHTML = `
@@ -230,15 +283,23 @@
               </svg>
               <span>${d.mount}</span>
             </span>
-            <span>своб. ${d.free_gb} ГБ</span>
+            <span class="${warnDisk ? 'disk-warn' : ''}">своб. ${d.free_gb} ГБ</span>
           </div>
           <div class="desk-meter-track">
-            <div class="desk-meter-fill" style="transform: scaleX(${(Math.min(100, d.used_percent) / 100).toFixed(2)});"></div>
+            <div class="desk-meter-fill ${warnDisk ? 'is-warn' : ''}" style="transform: scaleX(${(Math.min(100, d.used_percent) / 100).toFixed(2)});"></div>
           </div>
         `;
         disksRow.appendChild(chip);
       });
+    }
+
+    DeskAPI.onSettings((s) => {
+      pulseSettings = { ...pulseSettings, ...(s || {}) };
+      lastDiskKey = '';
+      if (lastSys) renderSystem(lastSys);
     });
+
+    DeskAPI.onSystem(renderSystem);
   </script>
 </body>
 </html>

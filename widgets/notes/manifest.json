@@ -15,5 +15,39 @@
   },
   "permissions": ["storage"],
   "entry": "index.html",
-  "settings_schema": []
+  "settings_schema": [
+    {
+      "key": "default_tab",
+      "label": "Вкладка при запуске",
+      "kind": "select",
+      "default": "tasks",
+      "options": [
+        { "value": "tasks", "label": "Дела" },
+        { "value": "pad", "label": "Блокнот" },
+        { "value": "clip", "label": "Буфер" }
+      ]
+    },
+    {
+      "key": "clip_limit",
+      "label": "Глубина истории буфера",
+      "kind": "select",
+      "default": "12",
+      "options": [
+        { "value": "6", "label": "6 записей" },
+        { "value": "12", "label": "12 записей" },
+        { "value": "25", "label": "25 записей" }
+      ]
+    },
+    {
+      "key": "done_tasks_behavior",
+      "label": "Выполненные задачи",
+      "kind": "select",
+      "default": "keep",
+      "options": [
+        { "value": "keep", "label": "Оставлять на месте" },
+        { "value": "bottom", "label": "Сдвигать вниз" },
+        { "value": "hide", "label": "Скрывать выполненные" }
+      ]
+    }
+  ]
 }
