@@ -1,0 +1,15 @@
+# Артефакты сборки и релизы
+/target/
+/dist/
+/*.zip
+/GraphiteDesk.exe
+/WebView2Loader.dll
+*.pdb
+*.log
+
+# Локальные данные пользователя и кэш WebView2
+/storage/
+*.WebView2/
+
+# Локальные пути тулчейна на машине разработчика
+/.cargo/config.toml

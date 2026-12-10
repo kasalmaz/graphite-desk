@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <link rel="stylesheet" href="/shell/theme.css" />
+  <style>
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+    }
+    .notes-card {
+      width: 100%;
+      height: 100%;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .tabs-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .tab-group {
+      display: inline-flex;
+      padding: 2px;
+      border-radius: var(--desk-radius-pill);
+      background: var(--desk-island-deep);
+      border: 1px solid var(--desk-divider);
+      gap: 2px;
+    }
+    .tab-btn {
+      padding: 3px 10px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--desk-muted);
+      transition: background-color var(--desk-dur-micro) var(--desk-ease), color var(--desk-dur-micro) var(--desk-ease);
+    }
+    .tab-btn[aria-selected="true"] {
+      background: var(--desk-island-active);
+      color: var(--desk-ink);
+    }
+    .pane {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .pane[hidden] {
+      display: none;
+    }
+    .scroll-list {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .scroll-list::-webkit-scrollbar {
+      width: 3px;
+    }
+    .scroll-list::-webkit-scrollbar-thumb {
+      background: var(--desk-edge);
+      border-radius: 2px;
+    }
+    .task-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 4px 6px;
+      border-radius: 6px;
+      background: var(--desk-island-deep);
+    }
+    .task-toggle {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--desk-ink-2);
+      text-align: left;
+    }
+    .task-box {
+      width: 14px;
+      height: 14px;
+      flex-shrink: 0;
+      border-radius: 4px;
+      border: 1px solid var(--desk-edge);
+      background: var(--desk-island);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 10px;
+    }
+    .task-toggle[aria-checked="true"] .task-box {
+      background: var(--desk-accent);
+      color: var(--desk-accent-ink);
+      border-color: transparent;
+    }
+    .task-toggle[aria-checked="true"] .task-text {
+      text-decoration: line-through;
+      color: var(--desk-muted);
+    }
+    .task-text {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .mini-icon-btn {
+      padding: 2px 6px;
+      border-radius: 5px;
+      font-size: 11px;
+      color: var(--desk-muted);
+      flex-shrink: 0;
+    }
+    .mini-icon-btn:hover {
+      background: var(--desk-island-hover);
+      color: var(--desk-ink);
+    }
+    .mini-icon-btn[aria-pressed="true"] {
+      color: var(--desk-accent);
+    }
+    .task-form {
+      display: flex;
+      gap: 6px;
+    }
+    .task-input {
+      flex: 1;
+      min-width: 0;
+      height: 28px;
+      padding: 0 9px;
+      border-radius: var(--desk-radius-pill);
+      border: 1px solid var(--desk-edge);
+      background: var(--desk-island-deep);
+      font-size: 12px;
+      color: var(--desk-ink);
+    }
+    .task-input::placeholder {
+      color: var(--desk-muted);
+    }
+    .pad-area {
+      flex: 1;
+      width: 100%;
+      min-height: 0;
+      resize: none;
+      padding: 8px 10px;
+      border-radius: var(--desk-radius-pill);
+      border: 1px solid var(--desk-divider);
+      background: var(--desk-island-deep);
+      color: var(--desk-ink-2);
+      font-size: 12px;
+      line-height: 1.45;
+    }
+    .pad-area::placeholder {
+      color: var(--desk-muted);
+    }
+    .clip-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 8px;
+      border-radius: 7px;
+      background: var(--desk-island-deep);
+      border: 1px solid var(--desk-divider);
+    }
+    .clip-row:hover {
+      background: var(--desk-island-hover);
+    }
+    .clip-text-btn {
+      flex: 1;
+      min-width: 0;
+      text-align: left;
+      font-size: 12px;
+      color: var(--desk-ink-2);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .clip-text-btn:hover {
+      color: var(--desk-ink);
+    }
+  </style>
+</head>
+<body>
+  <div class="desk-island notes-card">
+    <div class="tabs-bar">
+      <div class="tab-group" role="tablist">
+        <button type="button" class="tab-btn" data-tab="tasks" aria-selected="true">Дела</button>
+        <button type="button" class="tab-btn" data-tab="pad" aria-selected="false">Блокнот</button>
+        <button type="button" class="tab-btn" data-tab="clip" aria-selected="false">Буфер</button>
+      </div>
+      <span id="status-note" class="desk-note">0 из 0</span>
+    </div>
+
+    <!-- Вкладка 1: Список дел -->
+    <div id="pane-tasks" class="pane">
+      <div id="task-list" class="scroll-list"></div>
+      <form id="task-form" class="task-form">
+        <input id="task-input" class="task-input" type="text" placeholder="Новая задача, Enter..." maxlength="90" />
+        <button type="submit" class="desk-btn" style="min-height: 28px;">+</button>
+      </form>
+    </div>
+
+    <!-- Вкладка 2: Свободный блокнот -->
+    <div id="pane-pad" class="pane" hidden>
+      <textarea id="pad-area" class="pad-area" placeholder="Быстрые мысли, заметки, черновики... Сохраняется само."></textarea>
+    </div>
+
+    <!-- Вкладка 3: История буфера обмена -->
+    <div id="pane-clip" class="pane" hidden>
+      <div id="clip-list" class="scroll-list"></div>
+    </div>
+  </div>
+
+  <script src="/shell/sdk.js"></script>
+  <script>
+    const statusEl = document.getElementById('status-note');
+    const taskListEl = document.getElementById('task-list');
+    const taskFormEl = document.getElementById('task-form');
+    const taskInputEl = document.getElementById('task-input');
+    const padArea = document.getElementById('pad-area');
+    const clipListEl = document.getElementById('clip-list');
+
+    let activeTab = 'tasks';
+    let state = {
+      tasks: [
+        { text: 'Разобрать ярлыки в Полке программ', done: false },
+        { text: 'Расставить виджеты под себя через ПКМ', done: false }
+      ],
+      padText: '',
+      pinnedClips: []
+    };
+    let liveClips = [];
+    let padSaveTimer = null;
+
+    function saveState() {
+      DeskAPI.storage.set(state);
+    }
+
+    function updateStatus() {
+      if (activeTab === 'tasks') {
+        const done = state.tasks.filter((t) => t.done).length;
+        statusEl.textContent = `${done} из ${state.tasks.length}`;
+      } else if (activeTab === 'pad') {
+        statusEl.textContent = `${(state.padText || '').length} симв.`;
+      } else {
+        statusEl.textContent = `${liveClips.length} копий`;
+      }
+    }
+
+    function renderTasks() {
+      if (activeTab === 'tasks') updateStatus();
+      taskListEl.innerHTML = '';
+      if (!state.tasks.length) {
+        taskListEl.innerHTML = '<div class="desk-note" style="padding: 6px 0;">Список задач пуст</div>';
+        return;
+      }
+      state.tasks.forEach((task, idx) => {
+        const row = document.createElement('div');
+        row.className = 'task-row';
+
+        const toggle = document.createElement('button');
+        toggle.type = 'button';
+        toggle.className = 'task-toggle';
+        toggle.setAttribute('aria-checked', task.done ? 'true' : 'false');
+        toggle.innerHTML = `<span class="task-box">${task.done ? '✓' : ''}</span><span class="task-text"></span>`;
+        toggle.querySelector('.task-text').textContent = task.text;
+        toggle.addEventListener('click', () => {
+          state.tasks[idx].done = !state.tasks[idx].done;
+          saveState();
+          renderTasks();
+        });
+
+        const del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'mini-icon-btn';
+        del.textContent = '×';
+        del.addEventListener('click', () => {
+          state.tasks.splice(idx, 1);
+          saveState();
+          renderTasks();
+        });
+
+        row.appendChild(toggle);
+        row.appendChild(del);
+        taskListEl.appendChild(row);
+      });
+    }
+
+    function renderClips() {
+      if (activeTab === 'clip') updateStatus();
+      clipListEl.innerHTML = '';
+
+      const pinned = state.pinnedClips || [];
+      const merged = [
+        ...pinned.map((t) => ({ text: t, preview: t.replace(/\s+/g, ' '), pinned: true })),
+        ...liveClips.filter((c) => !pinned.includes(c.text)).map((c) => ({ text: c.text, preview: c.preview, pinned: false }))
+      ];
+
+      if (!merged.length) {
+        clipListEl.innerHTML = '<div class="desk-note" style="padding: 6px 0;">Скопируй любой текст (Ctrl+C) — он появится здесь</div>';
+        return;
+      }
+
+      merged.forEach((item) => {
+        const row = document.createElement('div');
+        row.className = 'clip-row';
+
+        const copyBtn = document.createElement('button');
+        copyBtn.type = 'button';
+        copyBtn.className = 'clip-text-btn';
+        copyBtn.textContent = item.preview;
+        copyBtn.title = 'Нажми, чтобы снова скопировать';
+        copyBtn.addEventListener('click', async () => {
+          await DeskAPI.clipboard.copy(item.text);
+          statusEl.textContent = 'Скопировано!';
+          setTimeout(updateStatus, 1400);
+        });
+
+        const pinBtn = document.createElement('button');
+        pinBtn.type = 'button';
+        pinBtn.className = 'mini-icon-btn';
+        pinBtn.innerHTML = item.pinned
+          ? '<svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16 3l5 5-3 3v4l-2 2-4-4-5 5-2-2 5-5-4-4 2-2h4l3-3z"/></svg>'
+          : '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M16 3l5 5-3 3v4l-2 2-4-4-5 5-2-2 5-5-4-4 2-2h4l3-3z"/></svg>';
+        pinBtn.title = item.pinned ? 'Открепить' : 'Закрепить навсегда';
+        pinBtn.setAttribute('aria-pressed', item.pinned ? 'true' : 'false');
+        pinBtn.addEventListener('click', () => {
+          if (item.pinned) {
+            state.pinnedClips = state.pinnedClips.filter((x) => x !== item.text);
+          } else {
+            state.pinnedClips = [item.text, ...(state.pinnedClips || [])].slice(0, 10);
+          }
+          saveState();
+          renderClips();
+        });
+
+        row.appendChild(copyBtn);
+        row.appendChild(pinBtn);
+        clipListEl.appendChild(row);
+      });
+    }
+
+    document.querySelectorAll('.tab-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        activeTab = btn.dataset.tab;
+        document.querySelectorAll('.tab-btn').forEach((b) => {
+          b.setAttribute('aria-selected', b === btn ? 'true' : 'false');
+        });
+        document.getElementById('pane-tasks').hidden = activeTab !== 'tasks';
+        document.getElementById('pane-pad').hidden = activeTab !== 'pad';
+        document.getElementById('pane-clip').hidden = activeTab !== 'clip';
+        updateStatus();
+      });
+    });
+
+    taskFormEl.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const val = taskInputEl.value.trim();
+      if (!val) return;
+      state.tasks.push({ text: val, done: false });
+      taskInputEl.value = '';
+      saveState();
+      renderTasks();
+    });
+
+    padArea.addEventListener('input', () => {
+      state.padText = padArea.value;
+      updateStatus();
+      clearTimeout(padSaveTimer);
+      padSaveTimer = setTimeout(saveState, 300);
+    });
+
+    DeskAPI.storage.get(state).then((loaded) => {
+      if (loaded) {
+        state = { ...state, ...loaded };
+        if (!Array.isArray(state.tasks)) state.tasks = [];
+        if (!Array.isArray(state.pinnedClips)) state.pinnedClips = [];
+      }
+      padArea.value = state.padText || '';
+      renderTasks();
+      renderClips();
+    });
+
+    DeskAPI.onClipboard((entries) => {
+      const next = Array.isArray(entries) ? entries : [];
+      if (JSON.stringify(next) !== JSON.stringify(liveClips)) {
+        liveClips = next;
+        renderClips();
+      }
+    });
+  </script>
+</body>
+</html>

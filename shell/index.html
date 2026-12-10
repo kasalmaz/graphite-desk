@@ -1,0 +1,2286 @@
+<!DOCTYPE html>
+<html lang="ru" data-surface="cutout" data-accent="monochrome" data-scale="normal">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Graphite Desk</title>
+  <link rel="stylesheet" href="/shell/theme.css" />
+  <style>
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--desk-canvas);
+      transition: background var(--desk-dur-short) var(--desk-ease);
+    }
+
+    /* Рабочая сетка модульных виджетов 12x8 */
+    .desktop-stage {
+      position: fixed;
+      z-index: 10;
+      pointer-events: none;
+    }
+
+    .grid-guide {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      grid-template-columns: repeat(12, minmax(0, 1fr));
+      grid-template-rows: repeat(8, minmax(0, 1fr));
+      gap: 12px;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity var(--desk-dur-short) var(--desk-ease);
+    }
+
+    body[data-editing="true"] .grid-guide {
+      opacity: 1;
+    }
+
+    .grid-cell-guide {
+      border-radius: var(--desk-radius-island);
+      border: 1px dashed oklch(100% 0 0 / 0.14);
+      background: oklch(100% 0 0 / 0.025);
+    }
+
+    .grid-drop-preview {
+      position: absolute;
+      border-radius: var(--desk-radius-island-lg);
+      border: 1.5px solid var(--desk-accent);
+      background: oklch(95% 0 0 / 0.09);
+      pointer-events: none;
+      z-index: 15;
+      transition: left 90ms var(--desk-ease), top 90ms var(--desk-ease), width 90ms var(--desk-ease), height 90ms var(--desk-ease);
+    }
+
+    .grid-drop-preview[hidden] {
+      display: none;
+    }
+
+    .widget-box {
+      position: absolute;
+      z-index: 20;
+      pointer-events: auto;
+      transition: left var(--desk-dur-short) var(--desk-ease), top var(--desk-dur-short) var(--desk-ease), width var(--desk-dur-short) var(--desk-ease), height var(--desk-dur-short) var(--desk-ease);
+    }
+
+    .widget-box--dragging {
+      transition: none;
+      z-index: 45;
+      opacity: 0.92;
+    }
+
+    .widget-frame {
+      display: block;
+      width: 100%;
+      height: 100%;
+      border: 0;
+      background: transparent;
+    }
+
+    /* Оверлей режима редактирования поверх каждого виджета */
+    .widget-edit-overlay {
+      display: none;
+      position: absolute;
+      inset: -3px;
+      border-radius: 16px;
+      border: 1.5px solid oklch(100% 0 0 / 0.30);
+      background: oklch(10% 0.005 255 / 0.22);
+      cursor: grab;
+      z-index: 30;
+      padding: 8px;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    body[data-editing="true"] .widget-edit-overlay {
+      display: flex;
+    }
+
+    .widget-edit-overlay:active {
+      cursor: grabbing;
+    }
+
+    .edit-top-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      pointer-events: auto;
+    }
+
+    .edit-name-tag {
+      padding: 3px 9px;
+      border-radius: var(--desk-radius-pill);
+      background: oklch(12% 0.005 255 / 0.92);
+      border: 1px solid var(--desk-edge);
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--desk-ink);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .edit-controls {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      padding: 2px;
+      border-radius: var(--desk-radius-pill);
+      background: oklch(12% 0.005 255 / 0.92);
+      border: 1px solid var(--desk-edge);
+    }
+
+    .edit-ctrl-btn {
+      min-width: 22px;
+      height: 22px;
+      padding: 0 5px;
+      border-radius: 5px;
+      font-size: 11px;
+      font-family: var(--desk-mono);
+      color: var(--desk-muted);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: background-color var(--desk-dur-micro) var(--desk-ease), color var(--desk-dur-micro) var(--desk-ease);
+    }
+
+    .edit-ctrl-btn:hover {
+      background: var(--desk-island-hover);
+      color: var(--desk-ink);
+    }
+
+    .edit-ctrl-btn[aria-pressed="true"] {
+      background: var(--desk-accent);
+      color: var(--desk-accent-ink);
+    }
+
+    /* Парящая панель конструктора сверху */
+    .edit-toolbar {
+      position: fixed;
+      top: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 250;
+      padding: 6px 8px 6px 14px;
+      border-radius: var(--desk-radius-panel);
+      background: oklch(13% 0.005 255 / 0.96);
+      border: 1px solid var(--desk-edge);
+      box-shadow: inset 0 1px 0 var(--desk-specular);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .edit-toolbar[hidden] {
+      display: none;
+    }
+
+    .edit-toolbar-label {
+      font-size: 13px;
+      color: var(--desk-ink-2);
+      white-space: nowrap;
+    }
+
+    /* Поповер "+ Добавить виджет" */
+    .add-widget-popover {
+      position: fixed;
+      top: 64px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 420px;
+      max-width: calc(100vw - 32px);
+      max-height: 60vh;
+      z-index: 260;
+      padding: 14px;
+      border-radius: var(--desk-radius-panel);
+      background: var(--desk-drawer);
+      border: 1px solid var(--desk-edge);
+      box-shadow: inset 0 1px 0 var(--desk-specular);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .add-widget-popover[hidden] {
+      display: none;
+    }
+
+    .add-widget-list {
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .add-widget-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 12px;
+      border-radius: var(--desk-radius-island);
+      background: var(--desk-island-deep);
+      border: 1px solid var(--desk-divider);
+    }
+
+    /* Полка приложений (правая или левая) */
+    .dock-zone {
+      position: fixed;
+      width: 78px;
+      z-index: 50;
+      pointer-events: auto;
+    }
+
+    .dock-zone--expanded {
+      width: 408px;
+    }
+
+    /* Контекстное меню (ПКМ) */
+    .ctx-menu {
+      position: fixed;
+      min-width: 260px;
+      padding: 6px;
+      border-radius: var(--desk-radius-panel);
+      background: var(--desk-drawer);
+      border: 1px solid var(--desk-edge);
+      box-shadow: inset 0 1px 0 var(--desk-specular);
+      z-index: 400;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .ctx-menu[hidden] {
+      display: none;
+    }
+
+    .ctx-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 8px 12px;
+      border-radius: var(--desk-radius-pill);
+      font-size: 13px;
+      color: var(--desk-ink-2);
+      text-align: left;
+      transition: background-color var(--desk-dur-micro) var(--desk-ease), color var(--desk-dur-micro) var(--desk-ease);
+    }
+
+    .ctx-item:hover {
+      background: var(--desk-island-hover);
+      color: var(--desk-ink);
+    }
+
+    .ctx-check {
+      font-family: var(--desk-mono);
+      font-size: 12px;
+      color: var(--desk-accent);
+    }
+
+    .ctx-sep {
+      height: 1px;
+      background: var(--desk-divider);
+      margin: 4px 6px;
+    }
+
+    /* Боковая Студия Настроек (не перекрывает стол целиком!) */
+    .settings-drawer {
+      position: fixed;
+      top: 16px;
+      bottom: 58px;
+      right: 16px;
+      width: 560px;
+      max-width: calc(100vw - 32px);
+      border-radius: var(--desk-radius-panel);
+      background: oklch(13.5% 0.005 255 / 0.96);
+      border: 1px solid var(--desk-edge);
+      box-shadow: inset 0 1px 0 var(--desk-specular);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      z-index: 320;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .settings-drawer[hidden] {
+      display: none;
+    }
+
+    .settings-drawer--left {
+      right: auto;
+      left: 16px;
+    }
+
+    .studio-top {
+      padding: 14px 16px 0;
+      border-bottom: 1px solid var(--desk-divider);
+      background: var(--desk-island-deep);
+    }
+
+    .studio-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+
+    .studio-brand-wrap {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+    }
+
+    .studio-brand {
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--desk-ink);
+    }
+
+    .studio-live-badge {
+      font-size: 11px;
+      color: var(--desk-muted);
+    }
+
+    .studio-tabs {
+      display: flex;
+      gap: 4px;
+    }
+
+    .studio-tab {
+      position: relative;
+      padding: 8px 14px 10px;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--desk-muted);
+      border-radius: var(--desk-radius-pill) var(--desk-radius-pill) 0 0;
+      transition: color var(--desk-dur-micro) var(--desk-ease), background-color var(--desk-dur-micro) var(--desk-ease);
+    }
+
+    .studio-tab:hover {
+      color: var(--desk-ink);
+      background: oklch(100% 0 0 / 0.03);
+    }
+
+    .studio-tab[aria-selected="true"] {
+      color: var(--desk-ink);
+      background: oklch(100% 0 0 / 0.05);
+    }
+
+    .studio-tab::after {
+      content: "";
+      position: absolute;
+      bottom: 0;
+      left: 12px;
+      right: 12px;
+      height: 2.5px;
+      border-radius: var(--desk-radius-indicator);
+      background: var(--desk-accent);
+      opacity: 0;
+      transition: opacity var(--desk-dur-micro) var(--desk-ease);
+    }
+
+    .studio-tab[aria-selected="true"]::after {
+      opacity: 1;
+    }
+
+    .studio-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .studio-body::-webkit-scrollbar {
+      width: 5px;
+    }
+    .studio-body::-webkit-scrollbar-thumb {
+      background: var(--desk-edge);
+      border-radius: 3px;
+    }
+
+    .studio-group {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .studio-group-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .studio-group-title {
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--desk-ink-2);
+    }
+
+    /* Визуальные карточки режимов стола */
+    .surface-cards {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .surface-card {
+      padding: 8px;
+      border-radius: var(--desk-radius-island);
+      background: var(--desk-island-deep);
+      border: 1px solid var(--desk-divider);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      text-align: left;
+      transition: border-color var(--desk-dur-micro) var(--desk-ease), background-color var(--desk-dur-micro) var(--desk-ease);
+    }
+
+    .surface-card:hover {
+      background: var(--desk-island-hover);
+      border-color: var(--desk-edge);
+    }
+
+    .surface-card[aria-pressed="true"] {
+      background: var(--desk-island-active);
+      border-color: var(--desk-accent);
+    }
+
+    .surface-thumb {
+      height: 54px;
+      border-radius: 7px;
+      padding: 6px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 4px;
+      border: 1px solid oklch(100% 0 0 / 0.08);
+    }
+
+    .surface-thumb--cutout {
+      background: linear-gradient(135deg, oklch(34% 0.05 220), oklch(22% 0.03 255));
+    }
+
+    .surface-thumb--acrylic {
+      background: linear-gradient(135deg, oklch(26% 0.03 230), oklch(17% 0.015 255));
+    }
+
+    .surface-thumb--matte {
+      background: radial-gradient(circle at 70% 35%, oklch(18% 0.005 255), oklch(10% 0.004 255));
+    }
+
+    .thumb-tile {
+      border-radius: 4px;
+      background: oklch(14% 0.005 255 / 0.9);
+      border: 1px solid oklch(100% 0 0 / 0.12);
+    }
+
+    .surface-card-name {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--desk-ink);
+    }
+
+    .surface-card-sub {
+      font-size: 11px;
+      color: var(--desk-muted);
+      line-height: 1.3;
+    }
+
+    /* Ползунки, сегменты, свотчи */
+    .studio-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 12px;
+      border-radius: var(--desk-radius-island);
+      background: var(--desk-island-deep);
+      border: 1px solid var(--desk-divider);
+    }
+
+    .studio-row-label {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+
+    .studio-row-title {
+      font-size: 13px;
+      color: var(--desk-ink);
+    }
+
+    .studio-row-desc {
+      font-size: 11px;
+      color: var(--desk-muted);
+    }
+
+    .slider-wrap {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 170px;
+    }
+
+    .desk-range {
+      flex: 1;
+      accent-color: var(--desk-accent);
+      cursor: pointer;
+    }
+
+    .swatch-row {
+      display: flex;
+      gap: 8px;
+    }
+
+    .swatch-btn {
+      flex: 1;
+      padding: 8px 6px;
+      border-radius: var(--desk-radius-pill);
+      background: var(--desk-island-deep);
+      border: 1px solid var(--desk-divider);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      font-size: 12px;
+      color: var(--desk-ink-2);
+    }
+
+    .swatch-btn[aria-pressed="true"] {
+      border-color: var(--desk-accent);
+      background: var(--desk-island-active);
+      color: var(--desk-ink);
+    }
+
+    .swatch-dot {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+    }
+
+    .seg-group {
+      display: inline-flex;
+      padding: 3px;
+      border-radius: var(--desk-radius-pill);
+      background: var(--desk-island-deep);
+      border: 1px solid var(--desk-divider);
+      gap: 2px;
+    }
+
+    .seg-btn {
+      padding: 5px 10px;
+      border-radius: 6px;
+      font-size: 12px;
+      color: var(--desk-muted);
+      transition: background-color var(--desk-dur-micro) var(--desk-ease), color var(--desk-dur-micro) var(--desk-ease);
+    }
+
+    .seg-btn[aria-pressed="true"] {
+      background: var(--desk-island-active);
+      color: var(--desk-ink);
+    }
+
+    /* Тумблер */
+    .switch-inp {
+      appearance: none;
+      width: 36px;
+      height: 20px;
+      border-radius: 999px;
+      background: oklch(26% 0.006 255);
+      border: 1px solid var(--desk-edge);
+      position: relative;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: background-color var(--desk-dur-micro) var(--desk-ease);
+    }
+
+    .switch-inp::after {
+      content: "";
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: var(--desk-ink-2);
+      transition: transform var(--desk-dur-micro) var(--desk-ease), background-color var(--desk-dur-micro) var(--desk-ease);
+    }
+
+    .switch-inp:checked {
+      background: var(--desk-accent);
+      border-color: transparent;
+    }
+
+    .switch-inp:checked::after {
+      transform: translateX(16px);
+      background: var(--desk-accent-ink);
+    }
+
+    /* Карточки в Галерее виджетов */
+    .w-card {
+      padding: 12px;
+      border-radius: var(--desk-radius-island);
+      background: var(--desk-island-deep);
+      border: 1px solid var(--desk-divider);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .w-card--focus {
+      border-color: var(--desk-accent);
+    }
+
+    .w-card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .w-card-info {
+      min-width: 0;
+    }
+
+    .w-card-name {
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--desk-ink);
+    }
+
+    .w-card-desc {
+      font-size: 11px;
+      color: var(--desk-muted);
+      margin-top: 2px;
+    }
+
+    .w-card-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .w-schema-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+      padding-top: 8px;
+      border-top: 1px solid var(--desk-divider);
+    }
+
+    .field-box {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .field-label {
+      font-size: 11px;
+      color: var(--desk-muted);
+    }
+
+    .field-input {
+      height: 30px;
+      padding: 0 9px;
+      border-radius: var(--desk-radius-pill);
+      border: 1px solid var(--desk-edge);
+      background: var(--desk-island);
+      color: var(--desk-ink);
+      font-size: 12px;
+      min-width: 0;
+    }
+
+    /* Визуальный сортировщик программ */
+    .apps-organizer {
+      display: grid;
+      grid-template-columns: 185px minmax(0, 1fr);
+      gap: 10px;
+      min-height: 290px;
+    }
+
+    .cat-drop-col {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .cat-drop-item {
+      padding: 8px 10px;
+      border-radius: var(--desk-radius-island);
+      background: var(--desk-island-deep);
+      border: 1px solid var(--desk-divider);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      transition: border-color var(--desk-dur-micro) var(--desk-ease), background-color var(--desk-dur-micro) var(--desk-ease);
+    }
+
+    .cat-drop-item--over {
+      border-color: var(--desk-accent);
+      background: var(--desk-island-active);
+    }
+
+    .cat-drop-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .cat-name-edit {
+      flex: 1;
+      min-width: 0;
+      background: transparent;
+      border: 0;
+      border-bottom: 1px solid transparent;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--desk-ink);
+      padding: 2px 0;
+    }
+
+    .cat-name-edit:focus {
+      outline: none;
+      border-bottom-color: var(--desk-accent);
+    }
+
+    .apps-grid-col {
+      background: var(--desk-island-deep);
+      border: 1px solid var(--desk-divider);
+      border-radius: var(--desk-radius-island);
+      padding: 8px;
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 6px;
+      align-content: start;
+      max-height: 360px;
+      overflow-y: auto;
+    }
+
+    .org-app-card {
+      position: relative;
+      padding: 8px 6px;
+      border-radius: var(--desk-radius-pill);
+      background: var(--desk-island);
+      border: 1px solid var(--desk-divider);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 5px;
+      cursor: grab;
+      text-align: center;
+      transition: background-color var(--desk-dur-micro) var(--desk-ease), border-color var(--desk-dur-micro) var(--desk-ease);
+    }
+
+    .org-app-card:hover {
+      background: var(--desk-island-hover);
+      border-color: var(--desk-edge);
+    }
+
+    .org-app-icon {
+      width: 32px;
+      height: 32px;
+      object-fit: contain;
+    }
+
+    .org-app-name {
+      width: 100%;
+      font-size: 11px;
+      color: var(--desk-ink-2);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .org-app-cat {
+      font-size: 10px;
+      color: var(--desk-muted);
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: var(--desk-island-deep);
+    }
+
+    .org-app-hide {
+      position: absolute;
+      top: 3px;
+      right: 3px;
+      width: 18px;
+      height: 18px;
+      border-radius: 4px;
+      font-size: 12px;
+      color: var(--desk-muted);
+      opacity: 0;
+    }
+
+    .org-app-card:hover .org-app-hide {
+      opacity: 1;
+    }
+
+    .org-app-hide:hover {
+      background: var(--desk-island-active);
+      color: var(--desk-ink);
+    }
+
+    details.studio-adv {
+      padding: 10px 12px;
+      border-radius: var(--desk-radius-island);
+      background: var(--desk-island-deep);
+      border: 1px solid var(--desk-divider);
+      font-size: 12px;
+      color: var(--desk-muted);
+    }
+
+    details.studio-adv summary {
+      cursor: pointer;
+      color: var(--desk-ink-2);
+    }
+  </style>
+</head>
+<body data-editing="false">
+  <!-- Модульная сетка виджетов -->
+  <div id="desktop-stage" class="desktop-stage">
+    <div id="grid-guide" class="grid-guide"></div>
+    <div id="grid-drop-preview" class="grid-drop-preview" hidden></div>
+    <div id="widgets-layer"></div>
+  </div>
+
+  <!-- Полка приложений -->
+  <aside id="dock-zone" class="dock-zone" aria-label="Полка программ"></aside>
+
+  <!-- Панель режима редактирования расположения -->
+  <div id="edit-toolbar" class="edit-toolbar" hidden>
+    <span class="edit-toolbar-label">Перетащите виджеты по сетке</span>
+    <button type="button" id="btn-edit-add" class="desk-btn">+ Добавить виджет</button>
+    <button type="button" id="btn-edit-reset" class="desk-btn">Сбросить</button>
+    <button type="button" id="btn-edit-done" class="desk-btn desk-btn--primary">Готово</button>
+  </div>
+
+  <!-- Поповер добавления скрытых виджетов -->
+  <div id="add-widget-popover" class="add-widget-popover" hidden>
+    <div class="desk-head" style="margin-bottom: 0;">
+      <span class="desk-title">Доступные виджеты</span>
+      <button type="button" id="btn-close-add-pop" class="desk-btn">Закрыть</button>
+    </div>
+    <div id="add-widget-list" class="add-widget-list"></div>
+  </div>
+
+  <!-- Контекстное меню ПКМ -->
+  <div id="ctx-menu" class="ctx-menu" role="menu" hidden>
+    <button type="button" class="ctx-item" role="menuitem" data-ctx="open_settings">
+      <span>Настройки рабочего стола...</span>
+    </button>
+    <button type="button" class="ctx-item" role="menuitem" data-ctx="edit_layout">
+      <span>Изменить расположение виджетов</span>
+    </button>
+    <div class="ctx-sep" aria-hidden="true"></div>
+    <button type="button" class="ctx-item" role="menuitem" data-ctx="mode:cutout">
+      <span>Парящие виджеты на обоях</span>
+      <span class="ctx-check" data-check="cutout"></span>
+    </button>
+    <button type="button" class="ctx-item" role="menuitem" data-ctx="mode:acrylic_full">
+      <span>Дымчатое стекло</span>
+      <span class="ctx-check" data-check="acrylic_full"></span>
+    </button>
+    <button type="button" class="ctx-item" role="menuitem" data-ctx="mode:matte_full">
+      <span>Сплошной матовый графит</span>
+      <span class="ctx-check" data-check="matte_full"></span>
+    </button>
+    <div class="ctx-sep" aria-hidden="true"></div>
+    <button type="button" class="ctx-item" role="menuitem" data-ctx="reload">
+      <span>Обновить виджеты</span>
+    </button>
+    <button type="button" class="ctx-item" role="menuitem" data-ctx="quit">
+      <span>Выйти и вернуть обычный стол</span>
+    </button>
+  </div>
+
+  <!-- Боковая Студия Настроек -->
+  <aside id="settings-drawer" class="settings-drawer" role="dialog" aria-label="Настройки Graphite Desk" hidden>
+    <div class="studio-top">
+      <div class="studio-head">
+        <div class="studio-brand-wrap">
+          <span class="studio-brand">Graphite Desk</span>
+          <span id="studio-save-status" class="studio-live-badge">Сохраняется автоматически</span>
+        </div>
+        <button type="button" id="btn-close-settings" class="desk-btn">Готово</button>
+      </div>
+      <div class="studio-tabs" role="tablist">
+        <button type="button" class="studio-tab" data-stab="appearance" aria-selected="true">Оформление</button>
+        <button type="button" class="studio-tab" data-stab="widgets" aria-selected="false">Виджеты</button>
+        <button type="button" class="studio-tab" data-stab="apps" aria-selected="false">Программы</button>
+        <button type="button" class="studio-tab" data-stab="general" aria-selected="false">Общие</button>
+      </div>
+    </div>
+
+    <!-- Вкладка 1: Оформление -->
+    <div id="stab-appearance" class="studio-body">
+      <div class="studio-group">
+        <span class="studio-group-title">Стиль рабочего стола</span>
+        <div class="surface-cards">
+          <button type="button" class="surface-card" data-cfg-mode="cutout" aria-pressed="true">
+            <div class="surface-thumb surface-thumb--cutout">
+              <div class="thumb-tile"></div>
+              <div class="thumb-tile"></div>
+            </div>
+            <span class="surface-card-name">На своих обоях</span>
+            <span class="surface-card-sub">Между карточками — живой рабочий стол</span>
+          </button>
+          <button type="button" class="surface-card" data-cfg-mode="acrylic_full" aria-pressed="false">
+            <div class="surface-thumb surface-thumb--acrylic">
+              <div class="thumb-tile"></div>
+              <div class="thumb-tile"></div>
+            </div>
+            <span class="surface-card-name">Дымчатое стекло</span>
+            <span class="surface-card-sub">Обои с мягким матовым размытием</span>
+          </button>
+          <button type="button" class="surface-card" data-cfg-mode="matte_full" aria-pressed="false">
+            <div class="surface-thumb surface-thumb--matte">
+              <div class="thumb-tile"></div>
+              <div class="thumb-tile"></div>
+            </div>
+            <span class="surface-card-name">Матовый графит</span>
+            <span class="surface-card-sub">Глубокий тёмный монолит без шума</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="studio-group">
+        <div class="studio-row">
+          <div class="studio-row-label">
+            <span class="studio-row-title">Плотность карточек</span>
+            <span class="studio-row-desc">Прозрачность подложки виджетов</span>
+          </div>
+          <div class="slider-wrap">
+            <input id="cfg-opacity" class="desk-range" type="range" min="55" max="100" step="1" />
+            <span id="cfg-opacity-val" class="desk-note">92%</span>
+          </div>
+        </div>
+
+        <div class="studio-row">
+          <div class="studio-row-label">
+            <span class="studio-row-title">Отступ от краёв экрана</span>
+            <span class="studio-row-desc">Панель задач учитывается автоматически</span>
+          </div>
+          <div class="slider-wrap">
+            <input id="cfg-padding" class="desk-range" type="range" min="8" max="64" step="2" />
+            <span id="cfg-padding-val" class="desk-note">22 px</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="studio-group">
+        <span class="studio-group-title">Оттенок акцента</span>
+        <div class="swatch-row">
+          <button type="button" class="swatch-btn" data-cfg-accent="monochrome" aria-pressed="true">
+            <span class="swatch-dot" style="background: oklch(93% 0.004 255);"></span>
+            <span>Графит</span>
+          </button>
+          <button type="button" class="swatch-btn" data-cfg-accent="steel" aria-pressed="false">
+            <span class="swatch-dot" style="background: oklch(80% 0.075 235);"></span>
+            <span>Сталь</span>
+          </button>
+          <button type="button" class="swatch-btn" data-cfg-accent="warm" aria-pressed="false">
+            <span class="swatch-dot" style="background: oklch(88% 0.025 75);"></span>
+            <span>Песок</span>
+          </button>
+          <button type="button" class="swatch-btn" data-cfg-accent="amber" aria-pressed="false">
+            <span class="swatch-dot" style="background: oklch(83% 0.095 72);"></span>
+            <span>Янтарь</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="studio-group">
+        <div class="studio-row">
+          <div class="studio-row-label">
+            <span class="studio-row-title">Размер интерфейса</span>
+          </div>
+          <div class="seg-group">
+            <button type="button" class="seg-btn" data-cfg-scale="compact" aria-pressed="false">Компактный</button>
+            <button type="button" class="seg-btn" data-cfg-scale="normal" aria-pressed="true">Стандартный</button>
+            <button type="button" class="seg-btn" data-cfg-scale="large" aria-pressed="false">Крупный</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Вкладка 2: Виджеты -->
+    <div id="stab-widgets" class="studio-body" hidden>
+      <div class="studio-group-head">
+        <span class="studio-group-title">Все виджеты на столе</span>
+        <div style="display: flex; gap: 6px; align-items: center;">
+          <button type="button" id="btn-open-widgets-dir" class="desk-btn">Папка widgets</button>
+          <button type="button" id="btn-open-edit-from-studio" class="desk-btn desk-btn--primary">Двигать на экране</button>
+        </div>
+      </div>
+
+      <div id="studio-widgets-list" class="studio-group"></div>
+    </div>
+
+    <!-- Вкладка 3: Программы и категории -->
+    <div id="stab-apps" class="studio-body" hidden>
+      <div class="studio-group">
+        <div class="studio-row">
+          <span class="studio-row-title">Полка у края</span>
+          <div class="seg-group">
+            <button type="button" class="seg-btn" data-dock-side="left" aria-pressed="false">Слева</button>
+            <button type="button" class="seg-btn" data-dock-side="right" aria-pressed="true">Справа</button>
+          </div>
+        </div>
+
+        <div class="studio-row">
+          <span class="studio-row-title">Как открывать полку</span>
+          <div class="seg-group">
+            <button type="button" class="seg-btn" data-dock-trigger="click" aria-pressed="true">По клику</button>
+            <button type="button" class="seg-btn" data-dock-trigger="hover" aria-pressed="false">При наведении</button>
+          </div>
+        </div>
+
+        <div class="studio-row">
+          <span class="studio-row-title">Вид списка программ</span>
+          <div class="seg-group">
+            <button type="button" class="seg-btn" data-dock-view="grid" aria-pressed="true">Плитки</button>
+            <button type="button" class="seg-btn" data-dock-view="list" aria-pressed="false">Список</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="studio-group">
+        <div class="studio-group-head">
+          <span class="studio-group-title">Перетащи ярлык в нужную папку слева</span>
+          <button type="button" id="btn-add-cat" class="desk-btn">+ Папка</button>
+        </div>
+
+        <div class="apps-organizer">
+          <div id="org-cats" class="cat-drop-col"></div>
+          <div id="org-apps" class="apps-grid-col"></div>
+        </div>
+      </div>
+
+      <div id="hidden-apps-wrap" class="studio-group" hidden>
+        <span class="studio-group-title">Скрытые ярлыки (нажми, чтобы вернуть)</span>
+        <div id="hidden-apps-list" style="display: flex; flex-wrap: wrap; gap: 6px;"></div>
+      </div>
+    </div>
+
+    <!-- Вкладка 4: Общие -->
+    <div id="stab-general" class="studio-body" hidden>
+      <div class="studio-group">
+        <label class="studio-row">
+          <div class="studio-row-label">
+            <span class="studio-row-title">Запускать вместе с Windows</span>
+            <span class="studio-row-desc">Автоматический старт при входе в систему</span>
+          </div>
+          <input id="cfg-autostart" class="switch-inp" type="checkbox" />
+        </label>
+
+        <label class="studio-row">
+          <div class="studio-row-label">
+            <span class="studio-row-title">Засыпать в играх и полноэкранных окнах</span>
+            <span class="studio-row-desc">0% нагрузки на процессор, когда стол перекрыт</span>
+          </div>
+          <input id="cfg-pause-fs" class="switch-inp" type="checkbox" />
+        </label>
+
+        <label class="studio-row">
+          <div class="studio-row-label">
+            <span class="studio-row-title">Прятать стандартные значки Windows</span>
+            <span class="studio-row-desc">Безопасно возвращаются при выходе из Graphite Desk</span>
+          </div>
+          <input id="cfg-hide-icons" class="switch-inp" type="checkbox" />
+        </label>
+      </div>
+
+      <div class="studio-group">
+        <button type="button" id="btn-quit-desktop" class="desk-btn" style="height: 36px; justify-content: center; color: var(--desk-danger);">
+          Закрыть Graphite Desk и вернуть обычный стол Windows
+        </button>
+      </div>
+
+      <details class="studio-adv">
+        <summary>Дополнительно (сброс и диагностика)</summary>
+        <div style="margin-top: 10px; display: flex; flex-direction: column; gap: 10px;">
+          <div id="settings-diag" class="desk-mono" style="font-size: 11px; line-height: 1.5;">Экран: ...</div>
+          <div style="display: flex; gap: 8px;">
+            <button type="button" id="btn-reset-all" class="desk-btn">Сбросить все настройки</button>
+            <button type="button" id="btn-reload-widgets" class="desk-btn">Перезагрузить виджеты</button>
+          </div>
+        </div>
+      </details>
+    </div>
+  </aside>
+
+  <script src="/shell/sdk.js"></script>
+  <script>
+    const GRID_COLS = 12;
+    const GRID_ROWS = 8;
+    const GRID_GAP = 12;
+
+    const desktopStage = document.getElementById('desktop-stage');
+    const gridGuide = document.getElementById('grid-guide');
+    const dropPreview = document.getElementById('grid-drop-preview');
+    const widgetsLayer = document.getElementById('widgets-layer');
+    const dockZone = document.getElementById('dock-zone');
+    const ctxMenu = document.getElementById('ctx-menu');
+    const settingsDrawer = document.getElementById('settings-drawer');
+    const editToolbar = document.getElementById('edit-toolbar');
+    const addPopover = document.getElementById('add-widget-popover');
+
+    let currentConfig = null;
+    let currentGeom = { mon_w: 1920, mon_h: 1080, inset_top: 0, inset_right: 0, inset_bottom: 48, inset_left: 0, dpi: 96, scale_factor: 1.0 };
+    let allWidgets = [];
+    let desktopItems = [];
+    let activeLayout = new Map();
+    let stageBounds = { left: 24, top: 24, width: 1700, height: 980, cellW: 130, cellH: 110 };
+    let editMode = false;
+    let lastRegionKey = '';
+    let saveTimer = null;
+    let draggingState = null;
+
+    // Строим ячейки-подсказки для режима редактирования
+    for (let i = 0; i < GRID_COLS * GRID_ROWS; i++) {
+      const cell = document.createElement('div');
+      cell.className = 'grid-cell-guide';
+      gridGuide.appendChild(cell);
+    }
+
+    function getSizeSpan(manifest, sizeKey) {
+      const map = manifest.sizes || {};
+      if (Array.isArray(map[sizeKey]) && map[sizeKey].length === 2) {
+        return {
+          w: Math.max(2, Math.min(GRID_COLS, Number(map[sizeKey][0]) || 3)),
+          h: Math.max(1, Math.min(GRID_ROWS, Number(map[sizeKey][1]) || 2))
+        };
+      }
+      if (sizeKey === 's') return { w: 3, h: 2 };
+      if (sizeKey === 'l') return { w: 5, h: 5 };
+      return { w: 4, h: 2 };
+    }
+
+    function computeStageGeometry() {
+      if (!currentConfig) return;
+      const pad = Math.max(8, Math.min(64, Number(currentConfig.edge_padding ?? 22)));
+      const g = currentGeom || {};
+      const dockSide = currentConfig.dock?.side || 'right';
+
+      const top = Math.max((g.inset_top || 0) + 10, pad);
+      const bottom = Math.max((g.inset_bottom || 0) + 10, pad);
+      const baseLeft = Math.max((g.inset_left || 0) + 10, pad);
+      const baseRight = Math.max((g.inset_right || 0) + 10, pad);
+      const dockReserve = 92;
+
+      const stageLeft = dockSide === 'left' ? baseLeft + dockReserve : baseLeft;
+      const stageRight = dockSide === 'right' ? baseRight + dockReserve : baseRight;
+      const stageWidth = Math.max(600, window.innerWidth - stageLeft - stageRight);
+      const stageHeight = Math.max(400, window.innerHeight - top - bottom);
+
+      const cellW = (stageWidth - GRID_GAP * (GRID_COLS - 1)) / GRID_COLS;
+      const cellH = (stageHeight - GRID_GAP * (GRID_ROWS - 1)) / GRID_ROWS;
+
+      stageBounds = { left: stageLeft, top, width: stageWidth, height: stageHeight, cellW, cellH };
+
+      desktopStage.style.left = `${stageLeft}px`;
+      desktopStage.style.top = `${top}px`;
+      desktopStage.style.width = `${stageWidth}px`;
+      desktopStage.style.height = `${stageHeight}px`;
+
+      dockZone.style.top = `${top}px`;
+      dockZone.style.bottom = `${bottom}px`;
+      if (dockSide === 'left') {
+        dockZone.style.left = `${baseLeft}px`;
+        dockZone.style.right = 'auto';
+        settingsDrawer.classList.add('settings-drawer--left');
+      } else {
+        dockZone.style.right = `${baseRight}px`;
+        dockZone.style.left = 'auto';
+        settingsDrawer.classList.remove('settings-drawer--left');
+      }
+
+      const diagEl = document.getElementById('settings-diag');
+      if (diagEl) {
+        const pct = Math.round((g.scale_factor || 1) * 100);
+        diagEl.textContent = `Экран: ${g.mon_w}×${g.mon_h} · DPI ${pct}% · Отступ таскбара: ${g.inset_bottom}px`;
+      }
+
+      positionWidgetBoxes();
+    }
+
+    function cellRectPx(col, row, w, h) {
+      const { cellW, cellH } = stageBounds;
+      return {
+        left: Math.round(col * (cellW + GRID_GAP)),
+        top: Math.round(row * (cellH + GRID_GAP)),
+        width: Math.round(w * cellW + (w - 1) * GRID_GAP),
+        height: Math.round(h * cellH + (h - 1) * GRID_GAP)
+      };
+    }
+
+    function canPlace(grid, col, row, w, h) {
+      if (col < 0 || row < 0 || col + w > GRID_COLS || row + h > GRID_ROWS) return false;
+      for (let r = row; r < row + h; r++) {
+        for (let c = col; c < col + w; c++) {
+          if (grid[r][c]) return false;
+        }
+      }
+      return true;
+    }
+
+    function markOccupied(grid, col, row, w, h) {
+      for (let r = row; r < Math.min(GRID_ROWS, row + h); r++) {
+        for (let c = col; c < Math.min(GRID_COLS, col + w); c++) {
+          grid[r][c] = true;
+        }
+      }
+    }
+
+    function findFreeSpot(grid, w, h, prefCol = 0, prefRow = 0) {
+      if (canPlace(grid, prefCol, prefRow, w, h)) {
+        return { col: prefCol, row: prefRow };
+      }
+      for (let c = 0; c <= GRID_COLS - w; c++) {
+        for (let r = 0; r <= GRID_ROWS - h; r++) {
+          if (canPlace(grid, c, r, w, h)) return { col: c, row: r };
+        }
+      }
+      return {
+        col: Math.max(0, Math.min(GRID_COLS - w, prefCol)),
+        row: Math.max(0, Math.min(GRID_ROWS - h, prefRow))
+      };
+    }
+
+    function ensureWidgetConfigEntry(w) {
+      if (!currentConfig.widgets) currentConfig.widgets = {};
+      if (!currentConfig.widgets[w.id]) {
+        currentConfig.widgets[w.id] = {
+          enabled: w.default_enabled !== false,
+          col: Number(w.default_col ?? 0),
+          row: Number(w.default_row ?? 0),
+          size: w.default_size || 'm',
+          settings: {}
+        };
+      }
+      const entry = currentConfig.widgets[w.id];
+      if (!entry.settings || typeof entry.settings !== 'object') entry.settings = {};
+      if (Array.isArray(w.settings_schema)) {
+        w.settings_schema.forEach((f) => {
+          if (entry.settings[f.key] === undefined && f.default !== undefined) {
+            entry.settings[f.key] = f.default;
+          }
+        });
+      }
+      return entry;
+    }
+
+    function resolveGridLayout() {
+      activeLayout.clear();
+      if (!currentConfig) return;
+      const grid = Array.from({ length: GRID_ROWS }, () => Array(GRID_COLS).fill(false));
+      const gridWidgets = allWidgets.filter((w) => w.slot !== 'dock');
+
+      // Сначала размещаем виджеты с уже заданной позицией, затем остальные
+      gridWidgets.forEach((w) => {
+        const cfg = ensureWidgetConfigEntry(w);
+        if (!cfg.enabled) return;
+        const sizeKey = cfg.size || w.default_size || 'm';
+        const { w: spanW, h: spanH } = getSizeSpan(w, sizeKey);
+        const targetCol = Math.max(0, Math.min(GRID_COLS - spanW, Number(cfg.col ?? 0)));
+        const targetRow = Math.max(0, Math.min(GRID_ROWS - spanH, Number(cfg.row ?? 0)));
+        const spot = findFreeSpot(grid, spanW, spanH, targetCol, targetRow);
+        markOccupied(grid, spot.col, spot.row, spanW, spanH);
+        cfg.col = spot.col;
+        cfg.row = spot.row;
+        cfg.size = sizeKey;
+        activeLayout.set(w.id, { col: spot.col, row: spot.row, w: spanW, h: spanH, size: sizeKey, manifest: w });
+      });
+    }
+
+    function positionWidgetBoxes() {
+      widgetsLayer.querySelectorAll('.widget-box').forEach((box) => {
+        if (draggingState && draggingState.widgetId === box.dataset.widgetId) return;
+        const item = activeLayout.get(box.dataset.widgetId);
+        if (!item) return;
+        const px = cellRectPx(item.col, item.row, item.w, item.h);
+        box.style.left = `${px.left}px`;
+        box.style.top = `${px.top}px`;
+        box.style.width = `${px.width}px`;
+        box.style.height = `${px.height}px`;
+      });
+    }
+
+    function persistConfigSoon() {
+      if (!currentConfig) return;
+      window.__deskHost.setConfigLocal(currentConfig);
+      const badge = document.getElementById('studio-save-status');
+      if (badge) badge.textContent = 'Сохранение...';
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(async () => {
+        const res = await window.__deskHost.callNative('shell', 'config.save', { config: currentConfig });
+        if (badge) {
+          badge.textContent = res?.ok ? 'Сохранено' : 'Ошибка сохранения';
+        }
+      }, 140);
+    }
+
+    function syncWindowRegions(force = false) {
+      const surface = window.__deskHost.getSurface();
+      const needFull =
+        surface !== 'cutout' ||
+        editMode ||
+        !ctxMenu.hidden ||
+        !addPopover.hidden;
+
+      if (needFull) {
+        if (force || lastRegionKey !== 'FULL') {
+          lastRegionKey = 'FULL';
+          window.__deskHost.callNative('shell', 'desktop.setRegions', { fullScreen: true, shapes: [] });
+        }
+        return;
+      }
+
+      const shapes = [];
+      const pushRect = (rect, kind = 'roundrect', r = 14) => {
+        if (!rect || rect.width <= 1 || rect.height <= 1) return;
+        shapes.push({
+          kind,
+          x: Math.round(rect.left),
+          y: Math.round(rect.top),
+          w: Math.round(rect.width),
+          h: Math.round(rect.height),
+          r
+        });
+      };
+
+      widgetsLayer.querySelectorAll('.widget-box').forEach((box) => {
+        const wid = box.dataset.widgetId;
+        const frame = box.querySelector('iframe');
+        const fRect = frame ? frame.getBoundingClientRect() : box.getBoundingClientRect();
+
+        if (wid === 'spotify-vinyl' && frame?.contentDocument) {
+          const doc = frame.contentDocument;
+          const disc = doc.getElementById('disc-stage');
+          const meta = doc.getElementById('track-meta-box');
+          const dock = doc.getElementById('player-dock');
+          if (disc && meta && dock) {
+            const dr = disc.getBoundingClientRect();
+            const mr = meta.getBoundingClientRect();
+            const pr = dock.getBoundingClientRect();
+            pushRect({ left: fRect.left + dr.left, top: fRect.top + dr.top, width: dr.width, height: dr.height }, 'ellipse', 0);
+            pushRect({ left: fRect.left + mr.left, top: fRect.top + mr.top, width: mr.width, height: mr.height }, 'roundrect', 12);
+            pushRect({ left: fRect.left + pr.left, top: fRect.top + pr.top, width: pr.width, height: pr.height }, 'roundrect', 12);
+            return;
+          }
+        }
+        pushRect(fRect, 'roundrect', 14);
+      });
+
+      const dockFrame = dockZone.querySelector('iframe');
+      if (dockFrame?.contentDocument) {
+        const dfRect = dockFrame.getBoundingClientRect();
+        const bar = dockFrame.contentDocument.querySelector('.dock-bar');
+        const drawer = dockFrame.contentDocument.getElementById('drawer');
+        if (bar) {
+          const br = bar.getBoundingClientRect();
+          pushRect({ left: dfRect.left + br.left, top: dfRect.top + br.top, width: br.width, height: br.height }, 'roundrect', 14);
+        }
+        if (drawer && !drawer.hidden) {
+          const dr = drawer.getBoundingClientRect();
+          pushRect({ left: dfRect.left + dr.left, top: dfRect.top + dr.top, width: dr.width, height: dr.height }, 'roundrect', 18);
+        }
+      } else {
+        pushRect(dockZone.getBoundingClientRect(), 'roundrect', 14);
+      }
+
+      if (!settingsDrawer.hidden) {
+        pushRect(settingsDrawer.getBoundingClientRect(), 'roundrect', 18);
+      }
+
+      const key = JSON.stringify(shapes);
+      if (force || key !== lastRegionKey) {
+        lastRegionKey = key;
+        window.__deskHost.callNative('shell', 'desktop.setRegions', { fullScreen: false, shapes });
+      }
+    }
+
+    function renderGridWidgets() {
+      resolveGridLayout();
+
+      // Удаляем выключенные или удалённые виджеты
+      const existingBoxes = new Map();
+      widgetsLayer.querySelectorAll('.widget-box').forEach((box) => {
+        const wid = box.dataset.widgetId;
+        if (!activeLayout.has(wid)) {
+          box.remove();
+        } else {
+          existingBoxes.set(wid, box);
+        }
+      });
+
+      activeLayout.forEach((item, wid) => {
+        const w = item.manifest;
+        let box = existingBoxes.get(wid);
+        if (!box) {
+          box = document.createElement('div');
+          box.className = 'widget-box';
+          box.dataset.widgetId = wid;
+
+          const iframe = document.createElement('iframe');
+          iframe.className = 'widget-frame';
+          iframe.src = `/widgets/${encodeURIComponent(w.id)}/${w.entry}?widgetId=${encodeURIComponent(w.id)}`;
+          iframe.title = w.name;
+          iframe.addEventListener('load', () => {
+            window.__deskHost.syncFrameVisuals(iframe);
+            setTimeout(() => syncWindowRegions(false), 60);
+          });
+
+          const overlay = document.createElement('div');
+          overlay.className = 'widget-edit-overlay';
+          overlay.innerHTML = `
+            <div class="edit-top-bar">
+              <span class="edit-name-tag"></span>
+              <div class="edit-controls">
+                <button type="button" class="edit-ctrl-btn" data-sz="s">S</button>
+                <button type="button" class="edit-ctrl-btn" data-sz="m">M</button>
+                <button type="button" class="edit-ctrl-btn" data-sz="l">L</button>
+                <button type="button" class="edit-ctrl-btn" data-wcfg="1" title="Настроить" aria-label="Настроить">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="12" cy="12" r="3"></circle>
+                    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+                  </svg>
+                </button>
+                <button type="button" class="edit-ctrl-btn" data-whide="1" title="Убрать со стола">×</button>
+              </div>
+            </div>
+          `;
+          overlay.querySelector('.edit-name-tag').textContent = w.name;
+
+          overlay.addEventListener('pointerdown', (e) => {
+            if (e.target.closest('button')) return;
+            e.preventDefault();
+            startWidgetDrag(wid, box, e);
+          });
+
+          overlay.querySelectorAll('[data-sz]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              currentConfig.widgets[wid].size = btn.dataset.sz;
+              renderGridWidgets();
+              renderWidgetsStudioTab();
+              persistConfigSoon();
+            });
+          });
+
+          overlay.querySelector('[data-wcfg]').addEventListener('click', () => {
+            setEditMode(false);
+            openSettingsStudio('widgets', wid);
+          });
+
+          overlay.querySelector('[data-whide]').addEventListener('click', () => {
+            currentConfig.widgets[wid].enabled = false;
+            renderGridWidgets();
+            renderWidgetsStudioTab();
+            renderAddPopover();
+            persistConfigSoon();
+          });
+
+          box.appendChild(iframe);
+          box.appendChild(overlay);
+          widgetsLayer.appendChild(box);
+        }
+
+        // Обновляем активную кнопку размера
+        box.querySelectorAll('[data-sz]').forEach((b) => {
+          b.setAttribute('aria-pressed', b.dataset.sz === item.size ? 'true' : 'false');
+        });
+      });
+
+      positionWidgetBoxes();
+      setTimeout(() => syncWindowRegions(false), 80);
+    }
+
+    function startWidgetDrag(wid, box, startEvent) {
+      const item = activeLayout.get(wid);
+      if (!item) return;
+      const boxRect = box.getBoundingClientRect();
+      const offsetX = startEvent.clientX - boxRect.left;
+      const offsetY = startEvent.clientY - boxRect.top;
+
+      draggingState = { widgetId: wid, box, offsetX, offsetY, targetCol: item.col, targetRow: item.row };
+      box.classList.add('widget-edit-dragging', 'widget-box--dragging');
+      dropPreview.hidden = false;
+
+      const updateDrop = (clientX, clientY) => {
+        const localLeft = clientX - stageBounds.left - offsetX;
+        const localTop = clientY - stageBounds.top - offsetY;
+        box.style.left = `${Math.round(localLeft)}px`;
+        box.style.top = `${Math.round(localTop)}px`;
+
+        const stepX = stageBounds.cellW + GRID_GAP;
+        const stepY = stageBounds.cellH + GRID_GAP;
+        const col = Math.max(0, Math.min(GRID_COLS - item.w, Math.round(localLeft / stepX)));
+        const row = Math.max(0, Math.min(GRID_ROWS - item.h, Math.round(localTop / stepY)));
+        draggingState.targetCol = col;
+        draggingState.targetRow = row;
+
+        const px = cellRectPx(col, row, item.w, item.h);
+        dropPreview.style.left = `${px.left}px`;
+        dropPreview.style.top = `${px.top}px`;
+        dropPreview.style.width = `${px.width}px`;
+        dropPreview.style.height = `${px.height}px`;
+      };
+
+      updateDrop(startEvent.clientX, startEvent.clientY);
+
+      const onMove = (ev) => updateDrop(ev.clientX, ev.clientY);
+      const onUp = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        box.classList.remove('widget-box--dragging');
+        dropPreview.hidden = true;
+
+        const { targetCol, targetRow } = draggingState;
+        draggingState = null;
+
+        // Проверяем, не занято ли место; при наложении смещаем вытесненный или ставим через resolve
+        currentConfig.widgets[wid].col = targetCol;
+        currentConfig.widgets[wid].row = targetRow;
+        renderGridWidgets();
+        persistConfigSoon();
+      };
+
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+    }
+
+    function renderDockWidget() {
+      const dockManifest = allWidgets.find((w) => w.slot === 'dock');
+      const existingFrame = dockZone.querySelector('iframe');
+      if (!dockManifest) {
+        dockZone.innerHTML = '';
+        return;
+      }
+      if (!existingFrame) {
+        const iframe = document.createElement('iframe');
+        iframe.className = 'widget-frame';
+        iframe.src = `/widgets/${encodeURIComponent(dockManifest.id)}/${dockManifest.entry}?widgetId=${encodeURIComponent(dockManifest.id)}`;
+        iframe.title = dockManifest.name;
+        iframe.addEventListener('load', () => {
+          window.__deskHost.syncFrameVisuals(iframe);
+          setTimeout(() => syncWindowRegions(false), 80);
+        });
+        dockZone.appendChild(iframe);
+      } else {
+        existingFrame.contentWindow?.location?.reload();
+      }
+    }
+
+    async function loadWidgets(forceReloadFrames = false) {
+      const res = await fetch('/api/widgets', { cache: 'no-store' });
+      allWidgets = await res.json();
+      if (forceReloadFrames) {
+        widgetsLayer.innerHTML = '';
+        dockZone.innerHTML = '';
+      }
+      renderGridWidgets();
+      renderDockWidget();
+      if (!settingsDrawer.hidden) {
+        renderWidgetsStudioTab();
+      }
+      if (!addPopover.hidden) {
+        renderAddPopover();
+      }
+    }
+
+    async function loadDesktopItems() {
+      const res = await fetch('/api/desktop-items', { cache: 'no-store' });
+      desktopItems = await res.json();
+      if (!settingsDrawer.hidden) {
+        renderAppsOrganizer();
+      }
+    }
+
+    // === Режим редактирования ===
+    function setEditMode(on) {
+      editMode = Boolean(on);
+      document.body.setAttribute('data-editing', editMode ? 'true' : 'false');
+      editToolbar.hidden = !editMode;
+      if (!editMode) {
+        addPopover.hidden = true;
+      }
+      syncWindowRegions(true);
+    }
+
+    function renderAddPopover() {
+      const list = document.getElementById('add-widget-list');
+      list.innerHTML = '';
+      const available = allWidgets.filter((w) => {
+        if (w.slot === 'dock') return false;
+        const cfg = ensureWidgetConfigEntry(w);
+        return !cfg.enabled;
+      });
+
+      if (available.length === 0) {
+        list.innerHTML = '<div class="desk-note" style="padding: 8px 0;">Все установленные виджеты уже на столе.</div>';
+        return;
+      }
+
+      available.forEach((w) => {
+        const row = document.createElement('div');
+        row.className = 'add-widget-row';
+        row.innerHTML = `
+          <div>
+            <div class="w-card-name"></div>
+            <div class="w-card-desc"></div>
+          </div>
+          <button type="button" class="desk-btn desk-btn--primary">Добавить</button>
+        `;
+        row.querySelector('.w-card-name').textContent = w.name;
+        row.querySelector('.w-card-desc').textContent = w.description || 'Пользовательский виджет';
+        row.querySelector('button').addEventListener('click', () => {
+          currentConfig.widgets[w.id].enabled = true;
+          renderGridWidgets();
+          renderAddPopover();
+          renderWidgetsStudioTab();
+          persistConfigSoon();
+        });
+        list.appendChild(row);
+      });
+    }
+
+    document.getElementById('btn-edit-add').addEventListener('click', () => {
+      renderAddPopover();
+      addPopover.hidden = !addPopover.hidden;
+      syncWindowRegions(true);
+    });
+
+    document.getElementById('btn-close-add-pop').addEventListener('click', () => {
+      addPopover.hidden = true;
+      syncWindowRegions(true);
+    });
+
+    document.getElementById('btn-edit-reset').addEventListener('click', () => {
+      allWidgets.forEach((w) => {
+        if (w.slot === 'dock') return;
+        currentConfig.widgets[w.id] = {
+          enabled: w.default_enabled !== false,
+          col: Number(w.default_col ?? 0),
+          row: Number(w.default_row ?? 0),
+          size: w.default_size || 'm',
+          settings: currentConfig.widgets[w.id]?.settings || {}
+        };
+      });
+      renderGridWidgets();
+      renderWidgetsStudioTab();
+      persistConfigSoon();
+    });
+
+    document.getElementById('btn-edit-done').addEventListener('click', () => setEditMode(false));
+
+    // === Контекстное меню ===
+    function updateMenuChecks(mode) {
+      ctxMenu.querySelectorAll('[data-check]').forEach((el) => {
+        el.textContent = el.dataset.check === mode ? '✓' : '';
+      });
+    }
+
+    function openContextMenu(x, y) {
+      updateMenuChecks(window.__deskHost.getSurface());
+      ctxMenu.hidden = false;
+      syncWindowRegions(true);
+      const rect = ctxMenu.getBoundingClientRect();
+      const left = Math.min(x, window.innerWidth - rect.width - 12);
+      const top = Math.min(y, window.innerHeight - rect.height - 64);
+      ctxMenu.style.left = `${Math.max(8, left)}px`;
+      ctxMenu.style.top = `${Math.max(8, top)}px`;
+    }
+
+    function closeContextMenu() {
+      if (!ctxMenu.hidden) {
+        ctxMenu.hidden = true;
+        syncWindowRegions(true);
+      }
+    }
+
+    // === Боковая Студия Настроек ===
+    function syncStudioControls() {
+      if (!currentConfig) return;
+
+      document.querySelectorAll('[data-cfg-mode]').forEach((b) => {
+        b.setAttribute('aria-pressed', b.dataset.cfgMode === currentConfig.desktop_mode ? 'true' : 'false');
+      });
+
+      const op = Number(currentConfig.card_opacity ?? 92);
+      document.getElementById('cfg-opacity').value = op;
+      document.getElementById('cfg-opacity-val').textContent = `${op}%`;
+
+      const pad = Number(currentConfig.edge_padding ?? 22);
+      document.getElementById('cfg-padding').value = pad;
+      document.getElementById('cfg-padding-val').textContent = `${pad} px`;
+
+      document.querySelectorAll('[data-cfg-accent]').forEach((b) => {
+        b.setAttribute('aria-pressed', b.dataset.cfgAccent === (currentConfig.accent_preset || 'monochrome') ? 'true' : 'false');
+      });
+
+      document.querySelectorAll('[data-cfg-scale]').forEach((b) => {
+        b.setAttribute('aria-pressed', b.dataset.cfgScale === (currentConfig.ui_scale || 'normal') ? 'true' : 'false');
+      });
+
+      document.querySelectorAll('[data-dock-side]').forEach((b) => {
+        b.setAttribute('aria-pressed', b.dataset.dockSide === (currentConfig.dock?.side || 'right') ? 'true' : 'false');
+      });
+
+      document.querySelectorAll('[data-dock-trigger]').forEach((b) => {
+        b.setAttribute('aria-pressed', b.dataset.dockTrigger === (currentConfig.dock?.trigger || 'click') ? 'true' : 'false');
+      });
+
+      document.querySelectorAll('[data-dock-view]').forEach((b) => {
+        b.setAttribute('aria-pressed', b.dataset.dockView === (currentConfig.dock?.view_mode || 'grid') ? 'true' : 'false');
+      });
+
+      document.getElementById('cfg-autostart').checked = Boolean(currentConfig.autostart);
+      document.getElementById('cfg-pause-fs').checked = Boolean(currentConfig.pause_on_fullscreen);
+      document.getElementById('cfg-hide-icons').checked = Boolean(currentConfig.hide_windows_icons);
+    }
+
+    function renderWidgetsStudioTab(focusWidgetId = null) {
+      if (!currentConfig) return;
+      const list = document.getElementById('studio-widgets-list');
+      list.innerHTML = '';
+
+      allWidgets
+        .filter((w) => w.slot !== 'dock')
+        .forEach((w) => {
+          const cfg = ensureWidgetConfigEntry(w);
+          const card = document.createElement('div');
+          card.className = 'w-card' + (focusWidgetId === w.id ? ' w-card--focus' : '');
+          card.dataset.wcard = w.id;
+
+          const head = document.createElement('div');
+          head.className = 'w-card-head';
+          head.innerHTML = `
+            <div class="w-card-info">
+              <div class="w-card-name"></div>
+              <div class="w-card-desc"></div>
+            </div>
+            <div class="w-card-actions">
+              <div class="seg-group">
+                <button type="button" class="seg-btn" data-wsz="s">S</button>
+                <button type="button" class="seg-btn" data-wsz="m">M</button>
+                <button type="button" class="seg-btn" data-wsz="l">L</button>
+              </div>
+              <input class="switch-inp" type="checkbox" />
+            </div>
+          `;
+          head.querySelector('.w-card-name').textContent = w.name;
+          head.querySelector('.w-card-desc').textContent = w.description || 'Пользовательский виджет';
+
+          const sw = head.querySelector('.switch-inp');
+          sw.checked = Boolean(cfg.enabled);
+          sw.addEventListener('change', () => {
+            cfg.enabled = sw.checked;
+            renderGridWidgets();
+            persistConfigSoon();
+          });
+
+          head.querySelectorAll('[data-wsz]').forEach((btn) => {
+            btn.setAttribute('aria-pressed', cfg.size === btn.dataset.wsz ? 'true' : 'false');
+            btn.addEventListener('click', () => {
+              cfg.size = btn.dataset.wsz;
+              head.querySelectorAll('[data-wsz]').forEach((b) => {
+                b.setAttribute('aria-pressed', b === btn ? 'true' : 'false');
+              });
+              renderGridWidgets();
+              persistConfigSoon();
+            });
+          });
+
+          card.appendChild(head);
+
+          // Индивидуальные поля настроек виджета из manifest.settings_schema
+          if (Array.isArray(w.settings_schema) && w.settings_schema.length > 0) {
+            const schemaGrid = document.createElement('div');
+            schemaGrid.className = 'w-schema-grid';
+            w.settings_schema.forEach((field) => {
+              const box = document.createElement('label');
+              box.className = 'field-box';
+              const lbl = document.createElement('span');
+              lbl.className = 'field-label';
+              lbl.textContent = field.label;
+              box.appendChild(lbl);
+
+              const curVal = cfg.settings[field.key] !== undefined ? cfg.settings[field.key] : field.default;
+
+              if (field.kind === 'toggle') {
+                const wrap = document.createElement('div');
+                wrap.style.height = '30px';
+                wrap.style.display = 'flex';
+                wrap.style.alignItems = 'center';
+                const inp = document.createElement('input');
+                inp.type = 'checkbox';
+                inp.className = 'switch-inp';
+                inp.checked = Boolean(curVal);
+                inp.addEventListener('change', () => {
+                  cfg.settings[field.key] = inp.checked;
+                  persistConfigSoon();
+                });
+                wrap.appendChild(inp);
+                box.appendChild(wrap);
+              } else if (field.kind === 'select' && Array.isArray(field.options)) {
+                const sel = document.createElement('select');
+                sel.className = 'field-input';
+                field.options.forEach((opt) => {
+                  const o = document.createElement('option');
+                  o.value = opt.value;
+                  o.textContent = opt.label;
+                  sel.appendChild(o);
+                });
+                sel.value = String(curVal ?? '');
+                sel.addEventListener('change', () => {
+                  cfg.settings[field.key] = sel.value;
+                  persistConfigSoon();
+                });
+                box.appendChild(sel);
+              } else {
+                const inp = document.createElement('input');
+                inp.className = 'field-input';
+                inp.type = field.kind === 'date' ? 'date' : 'text';
+                inp.value = String(curVal ?? '');
+                if (field.placeholder) inp.placeholder = field.placeholder;
+                inp.addEventListener('input', () => {
+                  cfg.settings[field.key] = inp.value;
+                  persistConfigSoon();
+                });
+                box.appendChild(inp);
+              }
+
+              schemaGrid.appendChild(box);
+            });
+            card.appendChild(schemaGrid);
+          }
+
+          list.appendChild(card);
+
+          if (focusWidgetId === w.id) {
+            setTimeout(() => card.scrollIntoView({ block: 'center', behavior: 'smooth' }), 40);
+          }
+        });
+    }
+
+    function catNameById(id) {
+      const c = (currentConfig?.dock?.categories || []).find((x) => x.id === id);
+      return c ? c.name : id;
+    }
+
+    function renderAppsOrganizer() {
+      if (!currentConfig) return;
+      const catsEl = document.getElementById('org-cats');
+      const appsEl = document.getElementById('org-apps');
+      const hiddenWrap = document.getElementById('hidden-apps-wrap');
+      const hiddenList = document.getElementById('hidden-apps-list');
+
+      catsEl.innerHTML = '';
+      appsEl.innerHTML = '';
+      hiddenList.innerHTML = '';
+
+      const cats = currentConfig.dock.categories || [];
+      cats.forEach((cat, idx) => {
+        const box = document.createElement('div');
+        box.className = 'cat-drop-item';
+        box.innerHTML = `
+          <div class="cat-drop-top">
+            <input class="cat-name-edit" type="text" maxlength="20" />
+            <button type="button" class="edit-ctrl-btn" title="Удалить папку">×</button>
+          </div>
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px;">
+            <select class="field-input" style="height: 24px; font-size: 11px; flex: 1;">
+              <option value="gamepad">Игры</option>
+              <option value="grid">Программы</option>
+              <option value="code">Код</option>
+              <option value="folder">Папка</option>
+            </select>
+            <span class="desk-note cat-count" style="font-size: 11px;">0</span>
+          </div>
+        `;
+        const nameInp = box.querySelector('.cat-name-edit');
+        const delBtn = box.querySelector('button');
+        const iconSel = box.querySelector('select');
+        const countEl = box.querySelector('.cat-count');
+
+        nameInp.value = cat.name;
+        iconSel.value = cat.icon || 'folder';
+        const visibleCount = desktopItems.filter((it) => !it.is_hidden && it.category === cat.id).length;
+        countEl.textContent = String(visibleCount);
+
+        nameInp.addEventListener('input', () => {
+          cat.name = nameInp.value;
+          persistConfigSoon();
+        });
+        iconSel.addEventListener('change', () => {
+          cat.icon = iconSel.value;
+          persistConfigSoon();
+        });
+        delBtn.hidden = cats.length <= 1;
+        delBtn.addEventListener('click', () => {
+          if (cats.length <= 1) return;
+          cats.splice(idx, 1);
+          persistConfigSoon();
+          setTimeout(loadDesktopItems, 180);
+          renderAppsOrganizer();
+        });
+
+        box.addEventListener('dragover', (e) => {
+          e.preventDefault();
+          box.classList.add('cat-drop-item--over');
+        });
+        box.addEventListener('dragleave', () => {
+          box.classList.remove('cat-drop-item--over');
+        });
+        box.addEventListener('drop', async (e) => {
+          e.preventDefault();
+          box.classList.remove('cat-drop-item--over');
+          const fileKey = e.dataTransfer.getData('text/plain');
+          if (!fileKey) return;
+          if (!currentConfig.dock.item_overrides) currentConfig.dock.item_overrides = {};
+          currentConfig.dock.item_overrides[fileKey] = cat.id;
+          const found = desktopItems.find((x) => x.file_name === fileKey);
+          if (found) found.category = cat.id;
+          renderAppsOrganizer();
+          persistConfigSoon();
+        });
+
+        catsEl.appendChild(box);
+      });
+
+      const visible = desktopItems.filter((it) => !it.is_hidden);
+      const hidden = desktopItems.filter((it) => it.is_hidden);
+
+      visible.forEach((item) => {
+        const card = document.createElement('div');
+        card.className = 'org-app-card';
+        card.draggable = true;
+        card.title = 'Перетащи на нужную папку слева';
+        card.innerHTML = `
+          <button type="button" class="org-app-hide" title="Скрыть с полки">×</button>
+          <img class="org-app-icon" src="/api/icon?path=${encodeURIComponent(item.path)}" alt="" loading="lazy" />
+          <span class="org-app-name"></span>
+          <span class="org-app-cat"></span>
+        `;
+        card.querySelector('.org-app-name').textContent = item.name;
+        card.querySelector('.org-app-cat').textContent = catNameById(item.category);
+
+        card.addEventListener('dragstart', (e) => {
+          e.dataTransfer.setData('text/plain', item.file_name);
+        });
+
+        card.querySelector('.org-app-hide').addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (!currentConfig.dock.hidden_items) currentConfig.dock.hidden_items = [];
+          if (!currentConfig.dock.hidden_items.includes(item.file_name)) {
+            currentConfig.dock.hidden_items.push(item.file_name);
+          }
+          item.is_hidden = true;
+          renderAppsOrganizer();
+          persistConfigSoon();
+        });
+
+        appsEl.appendChild(card);
+      });
+
+      hiddenWrap.hidden = hidden.length === 0;
+      hidden.forEach((item) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'desk-btn';
+        btn.textContent = `+ ${item.name}`;
+        btn.addEventListener('click', () => {
+          currentConfig.dock.hidden_items = (currentConfig.dock.hidden_items || []).filter(
+            (x) => x.toLowerCase() !== item.file_name.toLowerCase()
+          );
+          item.is_hidden = false;
+          renderAppsOrganizer();
+          persistConfigSoon();
+        });
+        hiddenList.appendChild(btn);
+      });
+    }
+
+    function selectStudioTab(tabId, focusWidgetId = null) {
+      document.querySelectorAll('[data-stab]').forEach((b) => {
+        b.setAttribute('aria-selected', b.dataset.stab === tabId ? 'true' : 'false');
+      });
+      ['appearance', 'widgets', 'apps', 'general'].forEach((id) => {
+        document.getElementById(`stab-${id}`).hidden = id !== tabId;
+      });
+      if (tabId === 'widgets') renderWidgetsStudioTab(focusWidgetId);
+      if (tabId === 'apps') renderAppsOrganizer();
+    }
+
+    function openSettingsStudio(tab = 'appearance', focusWidgetId = null) {
+      if (!currentConfig) return;
+      syncStudioControls();
+      settingsDrawer.hidden = false;
+      selectStudioTab(tab, focusWidgetId);
+      syncWindowRegions(true);
+    }
+
+    function closeSettingsStudio() {
+      settingsDrawer.hidden = true;
+      syncWindowRegions(true);
+    }
+
+    document.querySelectorAll('[data-stab]').forEach((btn) => {
+      btn.addEventListener('click', () => selectStudioTab(btn.dataset.stab));
+    });
+
+    document.getElementById('btn-close-settings').addEventListener('click', closeSettingsStudio);
+
+    // Обработчики Вкладки 1: Оформление
+    document.querySelectorAll('[data-cfg-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        currentConfig.desktop_mode = btn.dataset.cfgMode;
+        window.__deskHost.setSurfaceLocal(currentConfig.desktop_mode);
+        syncStudioControls();
+        syncWindowRegions(true);
+        persistConfigSoon();
+      });
+    });
+
+    document.getElementById('cfg-opacity').addEventListener('input', (e) => {
+      const val = Number(e.target.value);
+      currentConfig.card_opacity = val;
+      document.getElementById('cfg-opacity-val').textContent = `${val}%`;
+      persistConfigSoon();
+    });
+
+    document.getElementById('cfg-padding').addEventListener('input', (e) => {
+      const val = Number(e.target.value);
+      currentConfig.edge_padding = val;
+      document.getElementById('cfg-padding-val').textContent = `${val} px`;
+      computeStageGeometry();
+      syncWindowRegions(false);
+      persistConfigSoon();
+    });
+
+    document.querySelectorAll('[data-cfg-accent]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        currentConfig.accent_preset = btn.dataset.cfgAccent;
+        syncStudioControls();
+        persistConfigSoon();
+      });
+    });
+
+    document.querySelectorAll('[data-cfg-scale]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        currentConfig.ui_scale = btn.dataset.cfgScale;
+        syncStudioControls();
+        persistConfigSoon();
+      });
+    });
+
+    // Обработчики Вкладки 2: Виджеты
+    document.getElementById('btn-open-edit-from-studio').addEventListener('click', () => {
+      closeSettingsStudio();
+      setEditMode(true);
+    });
+
+    document.getElementById('btn-open-widgets-dir').addEventListener('click', () => {
+      window.__deskHost.callNative('shell', 'explorer.openWidgetsDir');
+    });
+
+    // Обработчики Вкладки 3: Программы
+    document.querySelectorAll('[data-dock-side]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        currentConfig.dock.side = btn.dataset.dockSide;
+        computeStageGeometry();
+        syncStudioControls();
+        syncWindowRegions(true);
+        persistConfigSoon();
+      });
+    });
+
+    document.querySelectorAll('[data-dock-trigger]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        currentConfig.dock.trigger = btn.dataset.dockTrigger;
+        syncStudioControls();
+        persistConfigSoon();
+      });
+    });
+
+    document.querySelectorAll('[data-dock-view]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        currentConfig.dock.view_mode = btn.dataset.dockView;
+        syncStudioControls();
+        persistConfigSoon();
+      });
+    });
+
+    document.getElementById('btn-add-cat').addEventListener('click', () => {
+      const id = `cat_${Date.now().toString(36)}`;
+      currentConfig.dock.categories.push({
+        id,
+        name: 'Новая папка',
+        icon: 'folder',
+        keywords: [],
+        extensions: []
+      });
+      renderAppsOrganizer();
+      persistConfigSoon();
+    });
+
+    // Обработчики Вкладки 4: Общие
+    document.getElementById('cfg-autostart').addEventListener('change', (e) => {
+      currentConfig.autostart = e.target.checked;
+      persistConfigSoon();
+    });
+    document.getElementById('cfg-pause-fs').addEventListener('change', (e) => {
+      currentConfig.pause_on_fullscreen = e.target.checked;
+      persistConfigSoon();
+    });
+    document.getElementById('cfg-hide-icons').addEventListener('change', (e) => {
+      currentConfig.hide_windows_icons = e.target.checked;
+      persistConfigSoon();
+    });
+
+    document.getElementById('btn-quit-desktop').addEventListener('click', () => {
+      window.__deskHost.callNative('shell', 'desktop.quit');
+    });
+
+    document.getElementById('btn-reset-all').addEventListener('click', async () => {
+      const res = await window.__deskHost.callNative('shell', 'config.reset');
+      if (res?.config) {
+        currentConfig = res.config;
+        window.__deskHost.setConfigLocal(currentConfig);
+        computeStageGeometry();
+        renderGridWidgets();
+        syncStudioControls();
+        syncWindowRegions(true);
+      }
+    });
+
+    document.getElementById('btn-reload-widgets').addEventListener('click', () => loadWidgets(true));
+
+    // Глобальные события и межфреймовые сообщения
+    document.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      openContextMenu(e.clientX, e.clientY);
+    });
+
+    document.addEventListener('click', (e) => {
+      if (!ctxMenu.hidden && !ctxMenu.contains(e.target)) {
+        closeContextMenu();
+      }
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        closeContextMenu();
+        closeSettingsStudio();
+        setEditMode(false);
+      }
+    });
+
+    ctxMenu.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-ctx]');
+      if (!btn) return;
+      const act = btn.dataset.ctx;
+      closeContextMenu();
+
+      if (act === 'open_settings') {
+        openSettingsStudio('appearance');
+      } else if (act === 'edit_layout') {
+        setEditMode(true);
+      } else if (act.startsWith('mode:')) {
+        const mode = act.slice('mode:'.length);
+        currentConfig.desktop_mode = mode;
+        window.__deskHost.setSurfaceLocal(mode);
+        syncStudioControls();
+        syncWindowRegions(true);
+        window.__deskHost.callNative('shell', 'desktop.setSurface', { mode });
+      } else if (act === 'reload') {
+        loadWidgets(true);
+      } else if (act === 'quit') {
+        window.__deskHost.callNative('shell', 'desktop.quit');
+      }
+    });
+
+    window.addEventListener('message', (event) => {
+      const d = event.data;
+      if (!d) return;
+      if (d.type === 'desk:dock-expand') {
+        dockZone.classList.toggle('dock-zone--expanded', Boolean(d.open));
+        setTimeout(() => syncWindowRegions(false), 35);
+      } else if (d.type === 'desk:contextmenu') {
+        openContextMenu(d.x, d.y);
+      } else if (d.type === 'desk:open-settings') {
+        openSettingsStudio(d.tab || 'appearance', d.focusWidgetId || null);
+      } else if (d.type === 'desk:enter-edit') {
+        setEditMode(true);
+      } else if (d.type === 'desk:sync-regions') {
+        setTimeout(() => syncWindowRegions(false), 25);
+      } else if (d.type === 'desk:update-widget-settings' && d.widgetId && d.patch) {
+        const w = allWidgets.find((x) => x.id === d.widgetId);
+        if (w) {
+          const entry = ensureWidgetConfigEntry(w);
+          entry.settings = { ...entry.settings, ...d.patch };
+          persistConfigSoon();
+        }
+      }
+    });
+
+    window.addEventListener('resize', () => {
+      computeStageGeometry();
+      syncWindowRegions(true);
+    });
+
+    window.__deskHost.subscribe((event, data) => {
+      if (event === 'reload') {
+        loadWidgets(true);
+      } else if (event === 'desktop_items_changed') {
+        loadDesktopItems();
+      } else if (event === 'surface' && data?.mode) {
+        updateMenuChecks(data.mode);
+        if (currentConfig) currentConfig.desktop_mode = data.mode;
+        syncStudioControls();
+        setTimeout(() => syncWindowRegions(true), 30);
+      } else if (event === 'open_settings') {
+        openSettingsStudio('appearance');
+      } else if (event === 'edit_layout') {
+        setEditMode(true);
+      } else if (event === 'geometry' && data) {
+        currentGeom = data;
+        computeStageGeometry();
+        setTimeout(() => syncWindowRegions(true), 50);
+      } else if (event === 'config' && data) {
+        currentConfig = data;
+        computeStageGeometry();
+        setTimeout(() => syncWindowRegions(false), 50);
+      }
+    });
+
+    async function boot() {
+      try {
+        const [cfgRes, geomRes] = await Promise.all([
+          fetch('/api/config', { cache: 'no-store' }).then((r) => r.json()),
+          fetch('/api/geometry', { cache: 'no-store' }).then((r) => r.json())
+        ]);
+        currentConfig = cfgRes;
+        currentGeom = geomRes;
+        window.__deskHost.setConfigLocal(currentConfig);
+        computeStageGeometry();
+      } catch (_) {}
+
+      await Promise.all([loadWidgets(false), loadDesktopItems()]);
+      setInterval(() => syncWindowRegions(false), 750);
+    }
+
+    boot();
+  </script>
+</body>
+</html>

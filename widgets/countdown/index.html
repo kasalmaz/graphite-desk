@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <link rel="stylesheet" href="/shell/theme.css" />
+  <style>
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+    }
+    .cal-card {
+      width: 100%;
+      height: 100%;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .cal-grid {
+      display: grid;
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+      gap: 3px;
+      text-align: center;
+      font-family: var(--desk-mono);
+      font-size: 11px;
+    }
+    .cal-dow {
+      color: var(--desk-muted);
+      padding-bottom: 2px;
+    }
+    .cal-day {
+      height: 22px;
+      border-radius: 5px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--desk-ink-2);
+    }
+    .cal-day--today {
+      background: var(--desk-accent);
+      color: var(--desk-accent-ink);
+      font-weight: 600;
+    }
+    .cal-day--empty {
+      opacity: 0;
+    }
+    .event-bar {
+      padding: 7px 10px;
+      border-radius: var(--desk-radius-pill);
+      background: var(--desk-island-deep);
+      border: 1px solid var(--desk-divider);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .event-name {
+      font-size: 12px;
+      color: var(--desk-ink-2);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .event-days {
+      font-family: var(--desk-mono);
+      font-size: 12px;
+      color: var(--desk-accent);
+      flex-shrink: 0;
+    }
+  </style>
+</head>
+<body>
+  <div class="desk-island cal-card">
+    <div class="desk-head" style="margin-bottom: 0;">
+      <span id="cal-month" class="desk-title">Месяц</span>
+      <span id="cal-year" class="desk-note">2026</span>
+    </div>
+
+    <div id="cal-grid" class="cal-grid"></div>
+
+    <div class="event-bar">
+      <span id="ev-name" class="event-name">Важная дата</span>
+      <span id="ev-days" class="event-days">-- дн.</span>
+    </div>
+  </div>
+
+  <script src="/shell/sdk.js"></script>
+  <script>
+    const monthEl = document.getElementById('cal-month');
+    const yearEl = document.getElementById('cal-year');
+    const gridEl = document.getElementById('cal-grid');
+    const evNameEl = document.getElementById('ev-name');
+    const evDaysEl = document.getElementById('ev-days');
+
+    let settings = { event_title: 'Важная дата', event_date: '2027-01-01' };
+
+    function renderCalendar() {
+      const now = new Date();
+      const months = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
+      monthEl.textContent = months[now.getMonth()];
+      yearEl.textContent = String(now.getFullYear());
+
+      const first = new Date(now.getFullYear(), now.getMonth(), 1);
+      const startOffset = (first.getDay() + 6) % 7; // Пн = 0
+      const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+
+      gridEl.innerHTML = '';
+      ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'].forEach((d) => {
+        const el = document.createElement('div');
+        el.className = 'cal-dow';
+        el.textContent = d;
+        gridEl.appendChild(el);
+      });
+
+      for (let i = 0; i < startOffset; i++) {
+        const e = document.createElement('div');
+        e.className = 'cal-day cal-day--empty';
+        gridEl.appendChild(e);
+      }
+
+      for (let d = 1; d <= daysInMonth; d++) {
+        const el = document.createElement('div');
+        el.className = 'cal-day' + (d === now.getDate() ? ' cal-day--today' : '');
+        el.textContent = String(d);
+        gridEl.appendChild(el);
+      }
+    }
+
+    function renderCountdown() {
+      evNameEl.textContent = settings.event_title || 'Событие';
+      const target = new Date(`${settings.event_date || '2027-01-01'}T00:00:00`);
+      if (isNaN(target.getTime())) {
+        evDaysEl.textContent = '-- дн.';
+        return;
+      }
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      const diff = Math.ceil((target.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+      evDaysEl.textContent = diff === 0 ? 'Сегодня' : (diff > 0 ? `${diff} дн.` : `${Math.abs(diff)} дн. назад`);
+    }
+
+    DeskAPI.onSettings((s) => {
+      settings = { ...settings, ...(s || {}) };
+      renderCountdown();
+    });
+
+    renderCalendar();
+    renderCountdown();
+    setInterval(renderCalendar, 60 * 60 * 1000);
+  </script>
+</body>
+</html>

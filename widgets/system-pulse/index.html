@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <link rel="stylesheet" href="/shell/theme.css" />
+  <style>
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+    }
+    .pulse-card {
+      width: 100%;
+      height: 100%;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 7px;
+    }
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 6px;
+    }
+    .stats-grid--two {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .stat-tile {
+      padding: 6px 8px;
+      border-radius: var(--desk-radius-pill);
+      background: var(--desk-island-deep);
+      border: 1px solid var(--desk-divider);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 5px;
+      min-width: 0;
+    }
+    .stat-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .stat-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11px;
+      color: var(--desk-muted);
+      white-space: nowrap;
+    }
+    .stat-val {
+      font-family: var(--desk-mono);
+      font-size: 12px;
+      font-weight: 500;
+      font-variant-numeric: tabular-nums;
+      color: var(--desk-ink);
+      white-space: nowrap;
+    }
+
+    /* Графический индикатор батареи */
+    .bat-visual {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .bat-svg {
+      display: block;
+      flex-shrink: 0;
+    }
+    .bat-sub {
+      font-size: 10px;
+      color: var(--desk-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Диски */
+    .disks-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+    .disk-chip {
+      flex: 1;
+      min-width: 0;
+      padding: 5px 8px;
+      border-radius: var(--desk-radius-pill);
+      background: var(--desk-island-deep);
+      border: 1px solid var(--desk-divider);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .disk-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-family: var(--desk-mono);
+      font-size: 11px;
+      font-variant-numeric: tabular-nums;
+      color: var(--desk-muted);
+    }
+    .disk-drive {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      color: var(--desk-ink-2);
+      font-weight: 500;
+    }
+  </style>
+</head>
+<body>
+  <div class="desk-island pulse-card">
+    <div id="stats-grid" class="stats-grid">
+      <div id="bat-tile" class="stat-tile">
+        <div class="stat-top">
+          <span class="stat-label">
+            <svg class="bat-svg" width="22" height="11" viewBox="0 0 22 11" fill="none" aria-hidden="true">
+              <rect x="0.75" y="0.75" width="17.5" height="9.5" rx="2.2" stroke="currentColor" stroke-width="1.2" opacity="0.65"></rect>
+              <rect id="bat-fill" x="2.2" y="2.2" width="14.6" height="6.6" rx="1" fill="var(--desk-accent)"></rect>
+              <path d="M19.5 3.5V7.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" opacity="0.55"></path>
+            </svg>
+            <span id="bat-mode">Питание</span>
+          </span>
+          <span id="bat-val" class="stat-val">--%</span>
+        </div>
+        <div class="desk-meter-track">
+          <div id="bat-bar" class="desk-meter-fill" style="transform: scaleX(0);"></div>
+        </div>
+      </div>
+
+      <div class="stat-tile">
+        <div class="stat-top">
+          <span class="stat-label">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <rect x="6" y="6" width="12" height="12" rx="2"></rect>
+              <path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"></path>
+            </svg>
+            <span>CPU</span>
+          </span>
+          <span id="cpu-val" class="stat-val">0%</span>
+        </div>
+        <div class="desk-meter-track">
+          <div id="cpu-bar" class="desk-meter-fill" style="transform: scaleX(0);"></div>
+        </div>
+      </div>
+
+      <div class="stat-tile">
+        <div class="stat-top">
+          <span class="stat-label">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <rect x="3" y="7" width="18" height="10" rx="2"></rect>
+              <path d="M7 11v2M12 11v2M17 11v2"></path>
+            </svg>
+            <span>ОЗУ</span>
+          </span>
+          <span id="ram-val" class="stat-val">0%</span>
+        </div>
+        <div class="desk-meter-track">
+          <div id="ram-bar" class="desk-meter-fill" style="transform: scaleX(0);"></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="disks-row" class="disks-row"></div>
+  </div>
+
+  <script src="/shell/sdk.js"></script>
+  <script>
+    const statsGrid = document.getElementById('stats-grid');
+    const batTile = document.getElementById('bat-tile');
+    const batFill = document.getElementById('bat-fill');
+    const batMode = document.getElementById('bat-mode');
+    const batVal = document.getElementById('bat-val');
+    const batBar = document.getElementById('bat-bar');
+
+    const cpuVal = document.getElementById('cpu-val');
+    const cpuBar = document.getElementById('cpu-bar');
+    const ramVal = document.getElementById('ram-val');
+    const ramBar = document.getElementById('ram-bar');
+    const disksRow = document.getElementById('disks-row');
+
+    let lastDiskKey = '';
+
+    DeskAPI.onSystem((sys) => {
+      const cpu = Math.max(0, Math.min(100, sys.cpu_percent || 0));
+      const ram = Math.max(0, Math.min(100, sys.ram_percent || 0));
+
+      cpuVal.textContent = `${cpu}%`;
+      cpuBar.style.transform = `scaleX(${(cpu / 100).toFixed(2)})`;
+
+      ramVal.textContent = `${ram}%`;
+      ramBar.style.transform = `scaleX(${(ram / 100).toFixed(2)})`;
+
+      if (typeof sys.battery_percent === 'number') {
+        const bp = Math.max(0, Math.min(100, sys.battery_percent));
+        batTile.hidden = false;
+        statsGrid.classList.remove('stats-grid--two');
+        batMode.textContent = sys.battery_charging ? 'От сети' : 'Заряд';
+        batVal.textContent = `${bp}%`;
+        batFill.setAttribute('width', (14.6 * (bp / 100)).toFixed(1));
+        batBar.style.transform = `scaleX(${(bp / 100).toFixed(2)})`;
+      } else {
+        batTile.hidden = true;
+        statsGrid.classList.add('stats-grid--two');
+      }
+
+      const disks = (sys.disks || []).slice(0, 3);
+      const key = JSON.stringify(disks);
+      if (key === lastDiskKey) return;
+      lastDiskKey = key;
+
+      disksRow.innerHTML = '';
+      disks.forEach((d) => {
+        const chip = document.createElement('div');
+        chip.className = 'disk-chip';
+        chip.innerHTML = `
+          <div class="disk-meta">
+            <span class="disk-drive">
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <rect x="4" y="4" width="16" height="16" rx="2"></rect>
+                <circle cx="8" cy="16" r="1"></circle>
+              </svg>
+              <span>${d.mount}</span>
+            </span>
+            <span>своб. ${d.free_gb} ГБ</span>
+          </div>
+          <div class="desk-meter-track">
+            <div class="desk-meter-fill" style="transform: scaleX(${(Math.min(100, d.used_percent) / 100).toFixed(2)});"></div>
+          </div>
+        `;
+        disksRow.appendChild(chip);
+      });
+    });
+  </script>
+</body>
+</html>

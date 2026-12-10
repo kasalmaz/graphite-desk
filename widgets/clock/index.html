@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <link rel="stylesheet" href="/shell/theme.css" />
+  <style>
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+    }
+    .clock-card {
+      width: 100%;
+      height: 100%;
+      padding: 16px 18px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .top-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .clock-date {
+      font-size: 13px;
+      color: var(--desk-ink-2);
+    }
+    .mode-switch {
+      display: inline-flex;
+      padding: 2px;
+      border-radius: var(--desk-radius-pill);
+      background: var(--desk-island-deep);
+      border: 1px solid var(--desk-divider);
+      gap: 2px;
+    }
+    .mode-pill {
+      padding: 3px 9px;
+      border-radius: 6px;
+      font-size: 11px;
+      color: var(--desk-muted);
+      transition: background-color var(--desk-dur-micro) var(--desk-ease), color var(--desk-dur-micro) var(--desk-ease);
+    }
+    .mode-pill[aria-selected="true"] {
+      background: var(--desk-island-active);
+      color: var(--desk-ink);
+    }
+    .main-row {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 16px;
+      min-height: 0;
+    }
+    .clock-time {
+      font-size: clamp(34px, 6.4vw, 52px);
+      font-weight: 400;
+      letter-spacing: -0.04em;
+      line-height: 1;
+      font-variant-numeric: tabular-nums;
+      color: var(--desk-ink);
+    }
+    .weather-box {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      text-align: right;
+      gap: 3px;
+      min-width: 0;
+    }
+    .weather-temp {
+      font-size: 22px;
+      font-weight: 500;
+      font-variant-numeric: tabular-nums;
+      color: var(--desk-ink);
+      line-height: 1.1;
+    }
+    .weather-desc {
+      font-size: 12px;
+      color: var(--desk-ink-2);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 190px;
+    }
+    .weather-city {
+      font-size: 11px;
+      color: var(--desk-muted);
+    }
+
+    /* Режим фокус-таймера */
+    .focus-wrap {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 10px;
+      flex: 1;
+    }
+    .focus-wrap[hidden],
+    .clock-view[hidden] {
+      display: none;
+    }
+    .focus-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .focus-timer {
+      font-family: var(--desk-mono);
+      font-size: clamp(32px, 6vw, 46px);
+      font-variant-numeric: tabular-nums;
+      line-height: 1;
+      color: var(--desk-ink);
+    }
+    .focus-actions {
+      display: flex;
+      gap: 6px;
+    }
+  </style>
+</head>
+<body>
+  <div class="desk-island clock-card">
+    <div class="top-bar">
+      <div id="clock-date" class="clock-date">Сегодня</div>
+      <div class="mode-switch" role="tablist">
+        <button type="button" class="mode-pill" data-pane="clock" aria-selected="true">Часы</button>
+        <button type="button" class="mode-pill" data-pane="focus" aria-selected="false">Фокус</button>
+      </div>
+    </div>
+
+    <!-- Вкладка 1: Время и погода -->
+    <div id="pane-clock" class="clock-view">
+      <div class="main-row">
+        <time id="clock-time" class="clock-time">00:00</time>
+        <div class="weather-box">
+          <div id="weather-temp" class="weather-temp">--°</div>
+          <div id="weather-desc" class="weather-desc">Загрузка погоды...</div>
+          <div id="weather-city" class="weather-city">Москва</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Вкладка 2: Фокус-таймер (Pomodoro) -->
+    <div id="pane-focus" class="focus-wrap" hidden>
+      <div class="focus-row">
+        <div id="focus-display" class="focus-timer">25:00</div>
+        <div class="focus-actions">
+          <button type="button" id="focus-toggle" class="desk-btn desk-btn--primary">Старт</button>
+          <button type="button" id="focus-reset" class="desk-btn">Сброс</button>
+        </div>
+      </div>
+      <div class="desk-meter-track">
+        <div id="focus-bar" class="desk-meter-fill" style="transform: scaleX(0);"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/shell/sdk.js"></script>
+  <script>
+    const timeEl = document.getElementById('clock-time');
+    const dateEl = document.getElementById('clock-date');
+    const tempEl = document.getElementById('weather-temp');
+    const descEl = document.getElementById('weather-desc');
+    const cityEl = document.getElementById('weather-city');
+
+    const paneClock = document.getElementById('pane-clock');
+    const paneFocus = document.getElementById('pane-focus');
+    const focusDisplay = document.getElementById('focus-display');
+    const focusToggle = document.getElementById('focus-toggle');
+    const focusBar = document.getElementById('focus-bar');
+
+    let settings = { city: 'Авто', show_seconds: false, focus_minutes: '25' };
+    let lastLoadedCity = '';
+    let focusTotalSec = 25 * 60;
+    let focusRemainSec = 25 * 60;
+    let focusRunning = false;
+
+    const TZ_CITY_MAP = {
+      'Europe/Moscow': 'Москва',
+      'Europe/Kaliningrad': 'Калининград',
+      'Europe/Samara': 'Самара',
+      'Europe/Volgograd': 'Волгоград',
+      'Europe/Saratov': 'Саратов',
+      'Asia/Yekaterinburg': 'Екатеринбург',
+      'Asia/Omsk': 'Омск',
+      'Asia/Novosibirsk': 'Новосибирск',
+      'Asia/Barnaul': 'Барнаул',
+      'Asia/Tomsk': 'Томск',
+      'Asia/Krasnoyarsk': 'Красноярск',
+      'Asia/Irkutsk': 'Иркутск',
+      'Asia/Yakutsk': 'Якутск',
+      'Asia/Vladivostok': 'Владивосток',
+      'Asia/Magadan': 'Магадан',
+      'Asia/Kamchatka': 'Петропавловск-Камчатский',
+      'Europe/Minsk': 'Минск',
+      'Asia/Almaty': 'Алматы',
+      'Asia/Qyzylorda': 'Астана',
+      'Asia/Tashkent': 'Ташкент'
+    };
+
+    function detectCityFromTimezone() {
+      try {
+        const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+        if (TZ_CITY_MAP[tz]) return TZ_CITY_MAP[tz];
+        if (tz.includes('/')) {
+          return tz.split('/').pop().replace(/_/g, ' ');
+        }
+      } catch (_) {}
+      return 'Москва';
+    }
+
+    function weatherCodeText(code) {
+      if (code === 0) return 'Ясно';
+      if (code === 1 || code === 2) return 'Малооблачно';
+      if (code === 3) return 'Пасмурно';
+      if (code === 45 || code === 48) return 'Туман';
+      if (code >= 51 && code <= 57) return 'Морось';
+      if (code >= 61 && code <= 67) return 'Дождь';
+      if (code >= 71 && code <= 77) return 'Снег';
+      if (code >= 80 && code <= 82) return 'Ливень';
+      if (code >= 85 && code <= 86) return 'Снегопад';
+      if (code >= 95) return 'Гроза';
+      return 'Облачно';
+    }
+
+    function renderClock() {
+      const now = new Date();
+      const hh = String(now.getHours()).padStart(2, '0');
+      const mm = String(now.getMinutes()).padStart(2, '0');
+      const ss = String(now.getSeconds()).padStart(2, '0');
+      timeEl.textContent = settings.show_seconds ? `${hh}:${mm}:${ss}` : `${hh}:${mm}`;
+
+      const days = ['Воскресенье', 'Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота'];
+      const months = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+      dateEl.textContent = `${days[now.getDay()]}, ${now.getDate()} ${months[now.getMonth()]}`;
+    }
+
+    async function refreshWeather(force = false) {
+      const rawCity = (settings.city || 'Авто').trim();
+      const cityName = (!rawCity || rawCity.toLowerCase() === 'авто') ? detectCityFromTimezone() : rawCity;
+      if (!force && cityName === lastLoadedCity && tempEl.textContent !== '--°') return;
+      lastLoadedCity = cityName;
+      cityEl.textContent = cityName;
+
+      try {
+        const geoRes = await fetch(
+          `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(cityName)}&count=1&language=ru&format=json`
+        );
+        const geo = await geoRes.json();
+        const hit = geo?.results?.[0];
+        if (!hit) {
+          descEl.textContent = 'Город не найден';
+          return;
+        }
+        const resolvedName = hit.name || cityName;
+        cityEl.textContent = resolvedName;
+
+        const wRes = await fetch(
+          `https://api.open-meteo.com/v1/forecast?latitude=${hit.latitude}&longitude=${hit.longitude}&current=temperature_2m,apparent_temperature,weather_code&timezone=auto`
+        );
+        const w = await wRes.json();
+        const cur = w?.current;
+        if (!cur) return;
+
+        const t = Math.round(cur.temperature_2m);
+        const feels = Math.round(cur.apparent_temperature);
+        tempEl.textContent = `${t > 0 ? '+' : ''}${t}°`;
+        descEl.textContent = `${weatherCodeText(cur.weather_code)} · как ${feels > 0 ? '+' : ''}${feels}°`;
+        DeskAPI.storage.set({ cachedWeather: { city: resolvedName, temp: tempEl.textContent, desc: descEl.textContent } });
+      } catch (_) {
+        DeskAPI.storage.get({}).then((stored) => {
+          if (stored?.cachedWeather) {
+            tempEl.textContent = stored.cachedWeather.temp;
+            descEl.textContent = stored.cachedWeather.desc;
+            cityEl.textContent = stored.cachedWeather.city;
+          } else {
+            descEl.textContent = 'Нет сети';
+          }
+        });
+      }
+    }
+
+    function renderFocus() {
+      const m = Math.floor(focusRemainSec / 60);
+      const s = focusRemainSec % 60;
+      focusDisplay.textContent = `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+      focusToggle.textContent = focusRunning ? 'Пауза' : (focusRemainSec < focusTotalSec ? 'Дальше' : 'Старт');
+      const progress = focusTotalSec > 0 ? (focusTotalSec - focusRemainSec) / focusTotalSec : 0;
+      focusBar.style.transform = `scaleX(${Math.max(0, Math.min(1, progress)).toFixed(3)})`;
+    }
+
+    document.querySelectorAll('.mode-pill').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const isFocus = btn.dataset.pane === 'focus';
+        document.querySelectorAll('.mode-pill').forEach((b) => {
+          b.setAttribute('aria-selected', b === btn ? 'true' : 'false');
+        });
+        paneClock.hidden = isFocus;
+        paneFocus.hidden = !isFocus;
+      });
+    });
+
+    focusToggle.addEventListener('click', () => {
+      if (focusRemainSec <= 0) focusRemainSec = focusTotalSec;
+      focusRunning = !focusRunning;
+      renderFocus();
+    });
+
+    document.getElementById('focus-reset').addEventListener('click', () => {
+      focusRunning = false;
+      focusRemainSec = focusTotalSec;
+      renderFocus();
+    });
+
+    DeskAPI.onSettings((s) => {
+      const prevCity = settings.city;
+      const prevMins = settings.focus_minutes;
+      settings = { ...settings, ...(s || {}) };
+      renderClock();
+
+      const mins = Math.max(1, Number(settings.focus_minutes) || 25);
+      if (settings.focus_minutes !== prevMins && !focusRunning) {
+        focusTotalSec = mins * 60;
+        focusRemainSec = focusTotalSec;
+        renderFocus();
+      }
+      if ((settings.city || 'Москва') !== prevCity) {
+        refreshWeather(true);
+      }
+    });
+
+    setInterval(() => {
+      renderClock();
+      if (focusRunning && focusRemainSec > 0) {
+        focusRemainSec -= 1;
+        if (focusRemainSec === 0) {
+          focusRunning = false;
+        }
+        renderFocus();
+      }
+    }, 1000);
+
+    setInterval(() => refreshWeather(true), 20 * 60 * 1000);
+
+    renderClock();
+    renderFocus();
+    refreshWeather(true);
+  </script>
+</body>
+</html>

@@ -1,0 +1,26 @@
+{
+  "id": "spotify-vinyl",
+  "name": "Музыка",
+  "description": "Живой виниловый плеер: перемотка по кольцу, громкость колёсиком мыши и обложка трека",
+  "slot": "grid",
+  "order": 5,
+  "default_enabled": true,
+  "default_col": 5,
+  "default_row": 1,
+  "default_size": "l",
+  "sizes": {
+    "s": [4, 4],
+    "m": [5, 5],
+    "l": [6, 6]
+  },
+  "permissions": [],
+  "entry": "index.html",
+  "settings_schema": [
+    {
+      "key": "cover_glow",
+      "label": "Подсветка в тон обложки",
+      "kind": "toggle",
+      "default": true
+    }
+  ]
+}

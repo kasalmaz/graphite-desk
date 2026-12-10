@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <link rel="stylesheet" href="/shell/theme.css" />
+  <style>
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+    }
+    .player-wrap {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      padding: 8px 16px;
+    }
+    .disc-stage {
+      position: relative;
+      width: min(278px, 56vh);
+      height: min(278px, 56vh);
+      min-width: 196px;
+      min-height: 196px;
+      border-radius: 50%;
+      background: var(--desk-island);
+      border: 1px solid var(--desk-edge);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: box-shadow 350ms var(--desk-ease);
+    }
+    .progress-svg {
+      position: absolute;
+      inset: 3px;
+      width: calc(100% - 6px);
+      height: calc(100% - 6px);
+      transform: rotate(-90deg);
+      pointer-events: none;
+    }
+    .ring-track {
+      fill: none;
+      stroke: var(--desk-edge);
+      stroke-width: 2.3;
+    }
+    .ring-fill {
+      fill: none;
+      stroke: var(--desk-accent);
+      stroke-width: 2.8;
+      stroke-linecap: round;
+      transition: stroke-dashoffset var(--desk-dur-short) var(--desk-ease);
+    }
+
+    @keyframes discSpin {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+
+    .vinyl {
+      width: 84%;
+      height: 84%;
+      border-radius: 50%;
+      background: conic-gradient(
+        from 0deg,
+        oklch(12.5% 0.004 255) 0deg,
+        oklch(18.5% 0.005 255) 50deg,
+        oklch(12.5% 0.004 255) 120deg,
+        oklch(18.5% 0.005 255) 180deg,
+        oklch(12.5% 0.004 255) 245deg,
+        oklch(18.5% 0.005 255) 310deg,
+        oklch(12.5% 0.004 255) 360deg
+      );
+      border: 1px solid var(--desk-edge);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      pointer-events: none;
+      animation: discSpin 16s linear infinite;
+    }
+    .vinyl[data-paused="true"],
+    .disc-stage:hover .vinyl {
+      animation-play-state: paused;
+    }
+    .vinyl-ring {
+      position: absolute;
+      border-radius: 50%;
+      border: 1px solid oklch(26% 0.006 255 / 0.65);
+      pointer-events: none;
+    }
+    .vinyl-ring--1 { inset: 8%; }
+    .vinyl-ring--2 { inset: 16%; }
+    .vinyl-ring--3 { inset: 24%; }
+
+    .album-core {
+      width: 46%;
+      height: 46%;
+      border-radius: 50%;
+      background: oklch(24% 0.01 255);
+      border: 1px solid var(--desk-specular);
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+    }
+    .album-cover {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .album-cover[hidden] {
+      display: none;
+    }
+    .spindle {
+      position: absolute;
+      width: 15px;
+      height: 15px;
+      border-radius: 50%;
+      background: var(--desk-canvas-base);
+      border: 1px solid var(--desk-edge);
+      z-index: 2;
+    }
+
+    .vol-toast {
+      position: absolute;
+      bottom: 14px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: oklch(10% 0.004 255 / 0.9);
+      border: 1px solid var(--desk-edge);
+      font-family: var(--desk-mono);
+      font-size: 11px;
+      color: var(--desk-ink);
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 160ms var(--desk-ease);
+    }
+    .vol-toast[data-show="true"] {
+      opacity: 1;
+    }
+
+    .track-meta-box {
+      width: 100%;
+      max-width: 390px;
+      padding: 10px 18px;
+      border-radius: var(--desk-radius-island);
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .track-title {
+      font-size: 15px;
+      font-weight: 500;
+      color: var(--desk-ink);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .track-sub {
+      display: flex;
+      align-items: baseline;
+      justify-content: center;
+      gap: 12px;
+      font-size: 12px;
+      color: var(--desk-muted);
+    }
+    .track-artist {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .track-time {
+      font-family: var(--desk-mono);
+      font-variant-numeric: tabular-nums;
+      color: var(--desk-steel);
+      flex-shrink: 0;
+    }
+
+    .player-dock {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px;
+      border-radius: var(--desk-radius-island);
+    }
+    .ctrl-btn {
+      height: 36px;
+      min-width: 42px;
+      padding: 0 10px;
+      border-radius: var(--desk-radius-pill);
+      background: var(--desk-island-deep);
+      color: var(--desk-ink-2);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: background-color var(--desk-dur-micro) var(--desk-ease), color var(--desk-dur-micro) var(--desk-ease);
+    }
+    .ctrl-btn:hover {
+      background: var(--desk-island-hover);
+      color: var(--desk-ink);
+    }
+    .ctrl-btn--primary {
+      min-width: 96px;
+      padding: 0 14px;
+      background: var(--desk-accent);
+      color: var(--desk-accent-ink);
+      font-size: 13px;
+      font-weight: 500;
+      gap: 6px;
+    }
+    .ctrl-btn--primary:hover {
+      background: var(--desk-accent);
+      color: var(--desk-accent-ink);
+      opacity: 0.9;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .vinyl { animation: none; }
+      .ring-fill, .ctrl-btn { transition: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="player-wrap">
+    <div id="disc-stage" class="disc-stage" title="Клик по краю — перемотка, колёсико — громкость">
+      <svg class="progress-svg" viewBox="0 0 100 100" aria-hidden="true">
+        <circle class="ring-track" cx="50" cy="50" r="47"></circle>
+        <circle id="progress-ring" class="ring-fill" cx="50" cy="50" r="47" stroke-dasharray="295.3" stroke-dashoffset="295.3"></circle>
+      </svg>
+
+      <div id="vinyl-disc" class="vinyl" data-paused="true">
+        <div class="vinyl-ring vinyl-ring--1"></div>
+        <div class="vinyl-ring vinyl-ring--2"></div>
+        <div class="vinyl-ring vinyl-ring--3"></div>
+        <div class="album-core">
+          <img id="album-cover" class="album-cover" alt="" hidden />
+          <div class="spindle"></div>
+        </div>
+      </div>
+
+      <div id="vol-toast" class="vol-toast" data-show="false">Громкость 50%</div>
+    </div>
+
+    <div id="track-meta-box" class="desk-island track-meta-box">
+      <div id="track-title" class="track-title">Нет активного трека</div>
+      <div class="track-sub">
+        <span id="track-artist" class="track-artist">Включи Spotify или любую музыку</span>
+        <span id="track-time" class="track-time">00:00 / 00:00</span>
+      </div>
+    </div>
+
+    <div id="player-dock" class="desk-island player-dock">
+      <button type="button" id="btn-prev" class="ctrl-btn" aria-label="Предыдущий трек">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path d="M19 20L9 12l10-8v16zM5 19V5h2v14H5z"></path>
+        </svg>
+      </button>
+      <button type="button" id="btn-play" class="ctrl-btn ctrl-btn--primary" aria-label="Воспроизвести или поставить на паузу">
+        <svg id="icon-pause" width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" hidden>
+          <rect x="6" y="4" width="4" height="16"></rect>
+          <rect x="14" y="4" width="4" height="16"></rect>
+        </svg>
+        <svg id="icon-play" width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <polygon points="5 3 19 12 5 21 5 3"></polygon>
+        </svg>
+        <span id="play-label">Играть</span>
+      </button>
+      <button type="button" id="btn-next" class="ctrl-btn" aria-label="Следующий трек">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path d="M5 4l10 8-10 8V4zm12 1h2v14h-2V5z"></path>
+        </svg>
+      </button>
+    </div>
+  </div>
+
+  <canvas id="glow-canvas" width="8" height="8" hidden></canvas>
+  <script src="/shell/sdk.js"></script>
+  <script>
+    const discStage = document.getElementById('disc-stage');
+    const vinylDisc = document.getElementById('vinyl-disc');
+    const albumCover = document.getElementById('album-cover');
+    const progressRing = document.getElementById('progress-ring');
+    const trackTitle = document.getElementById('track-title');
+    const trackArtist = document.getElementById('track-artist');
+    const trackTime = document.getElementById('track-time');
+    const iconPause = document.getElementById('icon-pause');
+    const iconPlay = document.getElementById('icon-play');
+    const playLabel = document.getElementById('play-label');
+    const volToast = document.getElementById('vol-toast');
+    const glowCanvas = document.getElementById('glow-canvas');
+
+    const CIRC = 295.3;
+    let lastDuration = 0;
+    let currentVol = 50;
+    let isMuted = false;
+    let coverGlow = true;
+    let toastTimer = null;
+    let lastCoverUrl = '';
+
+    function fmt(sec) {
+      const s = Math.max(0, Math.floor(sec || 0));
+      const m = Math.floor(s / 60);
+      const r = s % 60;
+      return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+    }
+
+    function showToast(txt) {
+      volToast.textContent = txt;
+      volToast.setAttribute('data-show', 'true');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => volToast.setAttribute('data-show', 'false'), 1200);
+    }
+
+    function updateDiscGlow(dataUrl) {
+      if (!coverGlow || !dataUrl) {
+        discStage.style.boxShadow = '';
+        return;
+      }
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const ctx = glowCanvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, 8, 8);
+          const data = ctx.getImageData(0, 0, 8, 8).data;
+          let r = 0, g = 0, b = 0, n = 0;
+          for (let i = 0; i < data.length; i += 4) {
+            r += data[i]; g += data[i + 1]; b += data[i + 2]; n++;
+          }
+          r = Math.round(r / n); g = Math.round(g / n); b = Math.round(b / n);
+          discStage.style.boxShadow = `0 0 38px rgba(${r}, ${g}, ${b}, 0.28)`;
+        } catch (_) {}
+      };
+      img.src = dataUrl;
+    }
+
+    DeskAPI.onSettings((s) => {
+      coverGlow = s?.cover_glow !== false;
+      updateDiscGlow(coverGlow ? lastCoverUrl : '');
+    });
+
+    DeskAPI.onSystem((sys) => {
+      if (typeof sys.volume_percent === 'number') currentVol = sys.volume_percent;
+      isMuted = Boolean(sys.is_muted);
+    });
+
+    DeskAPI.onMedia((m) => {
+      const has = Boolean(m && m.has_session);
+      const playing = Boolean(m && m.is_playing);
+      lastDuration = Number(m?.duration_sec || 0);
+
+      vinylDisc.setAttribute('data-paused', playing ? 'false' : 'true');
+      iconPause.hidden = !playing;
+      iconPlay.hidden = playing;
+      playLabel.textContent = playing ? 'Пауза' : 'Играть';
+
+      if (has) {
+        trackTitle.textContent = m.title || 'Без названия';
+        trackArtist.textContent = m.artist || m.album || 'Медиа';
+        const dur = lastDuration;
+        const pos = Math.min(dur || m.position_sec || 0, m.position_sec || 0);
+        trackTime.textContent = `${fmt(pos)} / ${fmt(dur)}`;
+        const ratio = dur > 0 ? Math.min(1, pos / dur) : 0;
+        progressRing.style.strokeDashoffset = (CIRC * (1 - ratio)).toFixed(1);
+      } else {
+        trackTitle.textContent = 'Нет активного трека';
+        trackArtist.textContent = 'Включи Spotify или любую музыку';
+        trackTime.textContent = '00:00 / 00:00';
+        progressRing.style.strokeDashoffset = String(CIRC);
+      }
+
+      const nextUrl = m?.cover_data_url || '';
+      if (nextUrl !== lastCoverUrl) {
+        lastCoverUrl = nextUrl;
+        if (nextUrl) {
+          albumCover.src = nextUrl;
+          albumCover.hidden = false;
+        } else {
+          albumCover.hidden = true;
+        }
+        updateDiscGlow(nextUrl);
+      }
+    });
+
+    // Перемотка по клику на внешнее кольцо и громкость колёсиком мыши
+    discStage.addEventListener('click', (e) => {
+      if (lastDuration <= 0) return;
+      const rect = discStage.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      const dx = e.clientX - cx;
+      const dy = e.clientY - cy;
+      const dist = Math.hypot(dx, dy);
+      const r = rect.width / 2;
+
+      // Клик в центре — Play/Pause, клик по кольцу (>= 62% радиуса) — перемотка
+      if (dist < r * 0.58) {
+        DeskAPI.media.playPause();
+        return;
+      }
+      let angle = Math.atan2(dy, dx) + Math.PI / 2;
+      if (angle < 0) angle += Math.PI * 2;
+      const ratio = Math.max(0, Math.min(1, angle / (Math.PI * 2)));
+      const targetSec = ratio * lastDuration;
+      progressRing.style.strokeDashoffset = (CIRC * (1 - ratio)).toFixed(1);
+      DeskAPI.media.seek(targetSec);
+      showToast(fmt(targetSec));
+    });
+
+    discStage.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const step = e.deltaY < 0 ? 4 : -4;
+      currentVol = Math.max(0, Math.min(100, currentVol + step));
+      DeskAPI.system.setVolume(currentVol);
+      showToast(`Звук ${currentVol}%`);
+    }, { passive: false });
+
+    discStage.addEventListener('auxclick', (e) => {
+      if (e.button === 1) {
+        e.preventDefault();
+        isMuted = !isMuted;
+        DeskAPI.system.toggleMute();
+        showToast(isMuted ? 'Без звука' : `Звук ${currentVol}%`);
+      }
+    });
+
+    document.getElementById('btn-play').addEventListener('click', () => DeskAPI.media.playPause());
+    document.getElementById('btn-next').addEventListener('click', () => DeskAPI.media.next());
+    document.getElementById('btn-prev').addEventListener('click', () => DeskAPI.media.prev());
+  </script>
+</body>
+</html>

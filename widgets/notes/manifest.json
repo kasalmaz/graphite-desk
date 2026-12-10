@@ -1,0 +1,19 @@
+{
+  "id": "notes",
+  "name": "Заметки и буфер",
+  "description": "Быстрый список дел, блокнот для мыслей и история буфера обмена Windows с закреплением",
+  "slot": "grid",
+  "order": 30,
+  "default_enabled": true,
+  "default_col": 0,
+  "default_row": 6,
+  "default_size": "m",
+  "sizes": {
+    "s": [4, 2],
+    "m": [4, 2],
+    "l": [5, 4]
+  },
+  "permissions": ["storage"],
+  "entry": "index.html",
+  "settings_schema": []
+}

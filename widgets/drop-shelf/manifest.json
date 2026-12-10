@@ -1,0 +1,19 @@
+{
+  "id": "drop-shelf",
+  "name": "Карман для файлов",
+  "description": "Складывай временные файлы, скриншоты и ссылки — стол останется чистым, а файл копируется по Ctrl+V",
+  "slot": "grid",
+  "order": 20,
+  "default_enabled": true,
+  "default_col": 0,
+  "default_row": 2,
+  "default_size": "m",
+  "sizes": {
+    "s": [3, 3],
+    "m": [4, 3],
+    "l": [5, 4]
+  },
+  "permissions": ["storage"],
+  "entry": "index.html",
+  "settings_schema": []
+}

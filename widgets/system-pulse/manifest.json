@@ -1,0 +1,19 @@
+{
+  "id": "system-pulse",
+  "name": "Пульс ПК",
+  "description": "Приборная панель: заряд аккумулятора, загрузка CPU и ОЗУ, свободное место на дисках",
+  "slot": "grid",
+  "order": 40,
+  "default_enabled": true,
+  "default_col": 0,
+  "default_row": 5,
+  "default_size": "s",
+  "sizes": {
+    "s": [4, 1],
+    "m": [4, 2],
+    "l": [5, 3]
+  },
+  "permissions": [],
+  "entry": "index.html",
+  "settings_schema": []
+}

@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <link rel="stylesheet" href="/shell/theme.css" />
+  <style>
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+    }
+    .shelf-card {
+      width: 100%;
+      height: 100%;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      transition: border-color var(--desk-dur-micro) var(--desk-ease);
+    }
+    .shelf-card--drag {
+      border-color: var(--desk-accent);
+      background: var(--desk-island-hover);
+    }
+    .shelf-actions-head {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .shelf-list {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .shelf-list::-webkit-scrollbar {
+      width: 4px;
+    }
+    .shelf-list::-webkit-scrollbar-thumb {
+      background: var(--desk-edge);
+      border-radius: 2px;
+    }
+    .drop-hint {
+      flex: 1;
+      border: 1px dashed var(--desk-edge);
+      border-radius: var(--desk-radius-island);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 12px;
+      gap: 4px;
+      color: var(--desk-muted);
+      font-size: 12px;
+    }
+    .shelf-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 6px 8px;
+      border-radius: var(--desk-radius-pill);
+      background: var(--desk-island-deep);
+      border: 1px solid var(--desk-divider);
+      transition: background-color var(--desk-dur-micro) var(--desk-ease);
+    }
+    .shelf-row:hover {
+      background: var(--desk-island-hover);
+    }
+    .shelf-main {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      text-align: left;
+    }
+    .shelf-icon {
+      width: 24px;
+      height: 24px;
+      border-radius: 5px;
+      object-fit: contain;
+      flex-shrink: 0;
+    }
+    .shelf-meta {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+    }
+    .shelf-name {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--desk-ink);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .shelf-sub {
+      font-size: 10px;
+      color: var(--desk-muted);
+      font-family: var(--desk-mono);
+    }
+    .shelf-btns {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+    .mini-btn {
+      height: 24px;
+      padding: 0 7px;
+      border-radius: 6px;
+      background: var(--desk-island);
+      border: 1px solid var(--desk-divider);
+      font-size: 11px;
+      color: var(--desk-ink-2);
+    }
+    .mini-btn:hover {
+      background: var(--desk-island-active);
+      color: var(--desk-ink);
+    }
+    .shelf-add-bar {
+      display: flex;
+      gap: 6px;
+    }
+    .shelf-input {
+      flex: 1;
+      min-width: 0;
+      height: 28px;
+      padding: 0 9px;
+      border-radius: var(--desk-radius-pill);
+      border: 1px solid var(--desk-edge);
+      background: var(--desk-island-deep);
+      font-size: 12px;
+      color: var(--desk-ink);
+    }
+    .shelf-input::placeholder {
+      color: var(--desk-muted);
+    }
+  </style>
+</head>
+<body>
+  <div id="shelf-card" class="desk-island shelf-card">
+    <div class="desk-head" style="margin-bottom: 0;">
+      <span class="desk-title">Карман</span>
+      <div class="shelf-actions-head">
+        <span id="shelf-status" class="desk-note">0 объектов</span>
+        <button type="button" id="btn-pick" class="mini-btn" title="Выбрать файл с диска">+ Файл</button>
+        <button type="button" id="btn-clear" class="mini-btn" hidden>Очистить</button>
+      </div>
+    </div>
+
+    <div id="shelf-list" class="shelf-list"></div>
+
+    <form id="shelf-form" class="shelf-add-bar">
+      <input id="shelf-input" class="shelf-input" type="text" placeholder="Брось файл сюда или вставь ссылку / текст..." />
+      <button type="submit" class="mini-btn">В карман</button>
+    </form>
+
+    <input id="file-picker" type="file" multiple hidden />
+  </div>
+
+  <script src="/shell/sdk.js"></script>
+  <script>
+    const card = document.getElementById('shelf-card');
+    const listEl = document.getElementById('shelf-list');
+    const statusEl = document.getElementById('shelf-status');
+    const clearBtn = document.getElementById('btn-clear');
+    const inputEl = document.getElementById('shelf-input');
+    const picker = document.getElementById('file-picker');
+
+    let items = [];
+
+    function fmtSize(bytes) {
+      if (!bytes) return '';
+      if (bytes < 1024) return `${bytes} Б`;
+      if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} КБ`;
+      return `${(bytes / (1024 * 1024)).toFixed(1)} МБ`;
+    }
+
+    function flashStatus(txt) {
+      const prev = `${items.length} объ.`;
+      statusEl.textContent = txt;
+      setTimeout(() => { statusEl.textContent = `${items.length} шт.`; }, 1800);
+    }
+
+    function render() {
+      statusEl.textContent = `${items.length} шт.`;
+      clearBtn.hidden = items.length === 0;
+      listEl.innerHTML = '';
+
+      if (items.length === 0) {
+        const hint = document.createElement('div');
+        hint.className = 'drop-hint';
+        hint.innerHTML = `<div>Перетащи сюда любой файл или картинку</div><div>Затем жми «Копировать» и вставляй через Ctrl+V в Telegram или Discord</div>`;
+        listEl.appendChild(hint);
+        return;
+      }
+
+      items.forEach((it) => {
+        const row = document.createElement('div');
+        row.className = 'shelf-row';
+
+        const mainBtn = document.createElement('button');
+        mainBtn.type = 'button';
+        mainBtn.className = 'shelf-main';
+        mainBtn.title = 'Открыть';
+
+        if (it.kind === 'file') {
+          const img = document.createElement('img');
+          img.className = 'shelf-icon';
+          img.src = `/api/icon?path=${encodeURIComponent(it.stored_path)}`;
+          img.alt = '';
+          mainBtn.appendChild(img);
+        }
+
+        const meta = document.createElement('div');
+        meta.className = 'shelf-meta';
+        const nm = document.createElement('div');
+        nm.className = 'shelf-name';
+        nm.textContent = it.name;
+        const sub = document.createElement('div');
+        sub.className = 'shelf-sub';
+        sub.textContent = it.kind === 'file' ? fmtSize(it.size_bytes) : (it.kind === 'link' ? 'ссылка' : 'текст');
+        meta.appendChild(nm);
+        meta.appendChild(sub);
+        mainBtn.appendChild(meta);
+
+        mainBtn.addEventListener('click', () => DeskAPI.shelf.open(it.id));
+
+        const btns = document.createElement('div');
+        btns.className = 'shelf-btns';
+
+        const copyBtn = document.createElement('button');
+        copyBtn.type = 'button';
+        copyBtn.className = 'mini-btn';
+        copyBtn.textContent = 'Ctrl+V';
+        copyBtn.title = 'Скопировать в буфер обмена';
+        copyBtn.addEventListener('click', async () => {
+          const r = await DeskAPI.shelf.copy(it.id);
+          flashStatus(r?.message || 'Скопировано!');
+        });
+        btns.appendChild(copyBtn);
+
+        if (it.kind === 'file') {
+          const dirBtn = document.createElement('button');
+          dirBtn.type = 'button';
+          dirBtn.className = 'mini-btn';
+          dirBtn.textContent = 'Папка';
+          dirBtn.title = 'Показать в Проводнике';
+          dirBtn.addEventListener('click', () => DeskAPI.shelf.reveal(it.id));
+          btns.appendChild(dirBtn);
+        }
+
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'mini-btn';
+        delBtn.textContent = '×';
+        delBtn.addEventListener('click', async () => {
+          const r = await DeskAPI.shelf.remove(it.id);
+          if (r?.items) { items = r.items; render(); }
+        });
+        btns.appendChild(delBtn);
+
+        row.appendChild(mainBtn);
+        row.appendChild(btns);
+        listEl.appendChild(row);
+      });
+    }
+
+    async function handleFiles(fileList) {
+      for (const file of fileList) {
+        if (file.size > 40 * 1024 * 1024) {
+          flashStatus('Файл > 40 МБ');
+          continue;
+        }
+        statusEl.textContent = `Сохранение ${file.name}...`;
+        const b64 = await new Promise((resolve) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ''));
+          reader.readAsDataURL(file);
+        });
+        const res = await DeskAPI.shelf.addFile(file.name, b64);
+        if (res?.items) {
+          items = res.items;
+          render();
+        }
+      }
+    }
+
+    card.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      card.classList.add('shelf-card--drag');
+    });
+    card.addEventListener('dragleave', () => {
+      card.classList.remove('shelf-card--drag');
+    });
+    card.addEventListener('drop', async (e) => {
+      e.preventDefault();
+      card.classList.remove('shelf-card--drag');
+      if (e.dataTransfer?.files?.length) {
+        await handleFiles(e.dataTransfer.files);
+      } else {
+        const txt = e.dataTransfer?.getData('text/uri-list') || e.dataTransfer?.getData('text/plain');
+        if (txt && txt.trim()) {
+          const res = await DeskAPI.shelf.addText(txt.trim());
+          if (res?.items) { items = res.items; render(); }
+        }
+      }
+    });
+
+    document.getElementById('btn-pick').addEventListener('click', () => picker.click());
+    picker.addEventListener('change', async () => {
+      if (picker.files?.length) await handleFiles(picker.files);
+      picker.value = '';
+    });
+
+    document.getElementById('btn-clear').addEventListener('click', async () => {
+      const res = await DeskAPI.shelf.clear();
+      if (res?.ok) { items = []; render(); }
+    });
+
+    document.getElementById('shelf-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const val = inputEl.value.trim();
+      if (!val) return;
+      inputEl.value = '';
+      const res = await DeskAPI.shelf.addText(val);
+      if (res?.items) { items = res.items; render(); }
+    });
+
+    DeskAPI.shelf.list().then((res) => {
+      items = res?.items || [];
+      render();
+    });
+  </script>
+</body>
+</html>

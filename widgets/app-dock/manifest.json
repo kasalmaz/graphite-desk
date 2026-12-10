@@ -1,0 +1,11 @@
+{
+  "id": "app-dock",
+  "name": "Полка программ",
+  "description": "Выдвижная панель с реальными иконками и программами рабочего стола",
+  "slot": "dock",
+  "order": 1,
+  "default_enabled": true,
+  "permissions": ["shell", "storage"],
+  "entry": "index.html",
+  "settings_schema": []
+}

@@ -1,0 +1,33 @@
+{
+  "id": "countdown",
+  "name": "Календарь и дата",
+  "description": "Компактный календарь текущего месяца и обратный отсчёт до важного дня",
+  "slot": "grid",
+  "order": 50,
+  "default_enabled": false,
+  "default_col": 4,
+  "default_row": 0,
+  "default_size": "s",
+  "sizes": {
+    "s": [3, 3],
+    "m": [4, 3],
+    "l": [5, 4]
+  },
+  "permissions": [],
+  "entry": "index.html",
+  "settings_schema": [
+    {
+      "key": "event_title",
+      "label": "Название события",
+      "kind": "text",
+      "default": "Важная дата",
+      "placeholder": "Отпуск, релиз..."
+    },
+    {
+      "key": "event_date",
+      "label": "Дата события",
+      "kind": "date",
+      "default": "2027-01-01"
+    }
+  ]
+}

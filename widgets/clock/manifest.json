@@ -1,0 +1,44 @@
+{
+  "id": "clock",
+  "name": "Время и погода",
+  "description": "Крупные часы, живая погода по вашему городу и фокус-таймер (Pomodoro)",
+  "slot": "grid",
+  "order": 10,
+  "default_enabled": true,
+  "default_col": 0,
+  "default_row": 0,
+  "default_size": "m",
+  "sizes": {
+    "s": [3, 2],
+    "m": [4, 2],
+    "l": [5, 3]
+  },
+  "permissions": ["storage"],
+  "entry": "index.html",
+  "settings_schema": [
+    {
+      "key": "city",
+      "label": "Город для погоды",
+      "kind": "text",
+      "default": "Авто",
+      "placeholder": "Авто или любой город..."
+    },
+    {
+      "key": "show_seconds",
+      "label": "Показывать секунды",
+      "kind": "toggle",
+      "default": false
+    },
+    {
+      "key": "focus_minutes",
+      "label": "Таймер фокуса (мин)",
+      "kind": "select",
+      "default": "25",
+      "options": [
+        { "value": "15", "label": "15 минут" },
+        { "value": "25", "label": "25 минут" },
+        { "value": "50", "label": "50 минут" }
+      ]
+    }
+  ]
+}
