@@ -36,6 +36,14 @@ pub struct WidgetSettingField {
     pub placeholder: String,
     #[serde(default)]
     pub options: Vec<WidgetSettingOption>,
+    #[serde(default)]
+    pub min: Option<f64>,
+    #[serde(default)]
+    pub max: Option<f64>,
+    #[serde(default)]
+    pub step: Option<f64>,
+    #[serde(default)]
+    pub unit: String,
 }
 
 fn default_field_kind() -> String {

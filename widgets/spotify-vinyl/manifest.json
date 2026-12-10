@@ -1,7 +1,7 @@
 {
   "id": "spotify-vinyl",
   "name": "Музыка",
-  "description": "Живой виниловый плеер: перемотка по кольцу, громкость колёсиком мыши и обложка трека",
+  "description": "Виниловый плеер с перемоткой по кольцу, громкостью колёсиком и живым эквалайзером",
   "slot": "grid",
   "order": 5,
   "default_enabled": true,
@@ -21,6 +21,62 @@
       "label": "Подсветка в тон обложки",
       "kind": "toggle",
       "default": true
+    },
+    {
+      "key": "eq_glow",
+      "label": "Пульсация свечения под музыку",
+      "kind": "toggle",
+      "default": true
+    },
+    {
+      "key": "eq_waves",
+      "label": "Волнистые линии вокруг диска",
+      "kind": "toggle",
+      "default": true
+    },
+    {
+      "key": "eq_color",
+      "label": "Цвет эквалайзера",
+      "kind": "select",
+      "default": "cover",
+      "options": [
+        { "value": "cover", "label": "В тон обложки" },
+        { "value": "mono", "label": "Монохром (графит)" },
+        { "value": "accent", "label": "Цвет акцента" }
+      ]
+    },
+    {
+      "key": "eq_sensitivity",
+      "label": "Чувствительность эквалайзера",
+      "kind": "range",
+      "default": 100,
+      "min": 40,
+      "max": 200,
+      "step": 10,
+      "unit": "%"
+    },
+    {
+      "key": "spin_enabled",
+      "label": "Вращение пластинки",
+      "kind": "toggle",
+      "default": true
+    },
+    {
+      "key": "spin_speed",
+      "label": "Скорость вращения",
+      "kind": "select",
+      "default": "normal",
+      "options": [
+        { "value": "slow", "label": "Медленно" },
+        { "value": "normal", "label": "Обычная" },
+        { "value": "fast", "label": "Быстро" }
+      ]
+    },
+    {
+      "key": "compact_mode",
+      "label": "Компактный режим без кнопок",
+      "kind": "toggle",
+      "default": false
     }
   ]
 }

@@ -688,6 +688,22 @@
       color: var(--desk-muted);
     }
 
+    .range-field {
+      height: 30px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .range-val {
+      font-family: var(--desk-mono);
+      font-size: 11px;
+      color: var(--desk-ink-2);
+      min-width: 38px;
+      text-align: right;
+      flex-shrink: 0;
+    }
+
     .field-input {
       height: 30px;
       padding: 0 9px;
@@ -1866,6 +1882,31 @@
                   persistConfigSoon();
                 });
                 box.appendChild(sel);
+              } else if (field.kind === 'range') {
+                const wrap = document.createElement('div');
+                wrap.className = 'range-field';
+                const inp = document.createElement('input');
+                inp.type = 'range';
+                inp.className = 'desk-range';
+                if (field.min !== undefined && field.min !== null) inp.min = String(field.min);
+                if (field.max !== undefined && field.max !== null) inp.max = String(field.max);
+                if (field.step !== undefined && field.step !== null) inp.step = String(field.step);
+                const startVal = Number(curVal ?? field.default ?? 100);
+                inp.value = String(startVal);
+                const valLbl = document.createElement('span');
+                valLbl.className = 'range-val';
+                const unit = field.unit || '';
+                valLbl.textContent = `${startVal}${unit}`;
+                inp.addEventListener('input', () => {
+                  const num = Number(inp.value);
+                  valLbl.textContent = `${num}${unit}`;
+                  const liveCfg = ensureWidgetConfigEntry(w);
+                  liveCfg.settings[field.key] = num;
+                  persistConfigSoon();
+                });
+                wrap.appendChild(inp);
+                wrap.appendChild(valLbl);
+                box.appendChild(wrap);
               } else {
                 const inp = document.createElement('input');
                 inp.className = 'field-input';

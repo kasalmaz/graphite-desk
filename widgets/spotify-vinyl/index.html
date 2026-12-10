@@ -33,6 +33,14 @@
       width: clamp(140px, min(78cqh, 94cqw), 620px);
       height: clamp(140px, min(78cqh, 94cqw), 620px);
     }
+    .eq-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 1;
+    }
     .disc-stage {
       position: relative;
       width: 74%;
@@ -45,7 +53,6 @@
       justify-content: center;
       cursor: pointer;
       z-index: 2;
-      transition: box-shadow 350ms var(--desk-ease);
     }
     .progress-svg {
       position: absolute;
@@ -96,6 +103,7 @@
       animation: discSpin 16s linear infinite;
     }
     .vinyl[data-paused="true"],
+    .vinyl[data-spin="false"],
     .disc-stage:hover .vinyl {
       animation-play-state: paused;
     }
@@ -144,13 +152,13 @@
 
     .vol-toast {
       position: absolute;
-      bottom: 14px;
+      bottom: 10%;
       padding: 3px 10px;
       border-radius: 999px;
       background: oklch(10% 0.004 255 / 0.9);
       border: 1px solid var(--desk-edge);
       font-family: var(--desk-mono);
-      font-size: 11px;
+      font-size: clamp(10px, 2.2cqmin, 12px);
       color: var(--desk-ink);
       pointer-events: none;
       opacity: 0;
@@ -250,13 +258,14 @@
 <body>
   <div id="player-wrap" class="player-wrap">
     <div id="disc-viz-box" class="disc-viz-box" data-expanded="true">
+      <canvas id="eq-canvas" class="eq-canvas" aria-hidden="true"></canvas>
       <div id="disc-stage" class="disc-stage" title="Клик по центру — пауза, по краю — перемотка, колёсико — громкость">
         <svg class="progress-svg" viewBox="0 0 100 100" aria-hidden="true">
           <circle class="ring-track" cx="50" cy="50" r="47"></circle>
           <circle id="progress-ring" class="ring-fill" cx="50" cy="50" r="47" stroke-dasharray="295.3" stroke-dashoffset="295.3"></circle>
         </svg>
 
-        <div id="vinyl-disc" class="vinyl" data-paused="true">
+        <div id="vinyl-disc" class="vinyl" data-paused="true" data-spin="true">
           <div class="vinyl-ring vinyl-ring--1"></div>
           <div class="vinyl-ring vinyl-ring--2"></div>
           <div class="vinyl-ring vinyl-ring--3"></div>
@@ -305,6 +314,9 @@
   <canvas id="glow-canvas" width="8" height="8" hidden></canvas>
   <script src="/shell/sdk.js"></script>
   <script>
+    const playerWrap = document.getElementById('player-wrap');
+    const discVizBox = document.getElementById('disc-viz-box');
+    const eqCanvas = document.getElementById('eq-canvas');
     const discStage = document.getElementById('disc-stage');
     const vinylDisc = document.getElementById('vinyl-disc');
     const albumCover = document.getElementById('album-cover');
@@ -315,16 +327,41 @@
     const iconPause = document.getElementById('icon-pause');
     const iconPlay = document.getElementById('icon-play');
     const playLabel = document.getElementById('play-label');
+    const playerDock = document.getElementById('player-dock');
     const volToast = document.getElementById('vol-toast');
     const glowCanvas = document.getElementById('glow-canvas');
 
     const CIRC = 295.3;
+    const NUM_POINTS = 64;
     let lastDuration = 0;
     let currentVol = 50;
     let isMuted = false;
-    let coverGlow = true;
     let toastTimer = null;
     let lastCoverUrl = '';
+    let coverRgb = [225, 228, 232];
+    let hasCoverColor = false;
+    let accentRgb = [225, 228, 232];
+
+    let cfg = {
+      cover_glow: true,
+      eq_glow: true,
+      eq_waves: true,
+      eq_color: 'cover',
+      eq_sensitivity: 100,
+      spin_enabled: true,
+      spin_speed: 'normal',
+      compact_mode: false
+    };
+
+    let targetBands = new Float32Array(24);
+    let smoothBands = new Float32Array(24);
+    let targetBass = 0;
+    let smoothBass = 0;
+    let targetLevel = 0;
+    let smoothLevel = 0;
+    let audioActive = false;
+    let rafId = null;
+    let wavePhase = 0;
 
     function fmt(sec) {
       const s = Math.max(0, Math.floor(sec || 0));
@@ -340,31 +377,272 @@
       toastTimer = setTimeout(() => volToast.setAttribute('data-show', 'false'), 1200);
     }
 
-    function updateDiscGlow(dataUrl) {
-      if (!coverGlow || !dataUrl) {
-        discStage.style.boxShadow = '';
+    function boostColor(r, g, b) {
+      const max = Math.max(r, g, b);
+      const min = Math.min(r, g, b);
+      const mid = (max + min) / 2;
+      const satBoost = max - min > 12 ? 1.38 : 1.0;
+      let nr = Math.round(mid + (r - mid) * satBoost);
+      let ng = Math.round(mid + (g - mid) * satBoost);
+      let nb = Math.round(mid + (b - mid) * satBoost);
+      // Поднимаем общую яркость, чтобы тёмные обложки всё равно светились
+      const lum = 0.2126 * nr + 0.7152 * ng + 0.0722 * nb;
+      if (lum < 110) {
+        const gain = lum > 8 ? Math.min(2.2, 120 / lum) : 1.0;
+        nr = Math.min(255, Math.round(nr * gain + 28));
+        ng = Math.min(255, Math.round(ng * gain + 28));
+        nb = Math.min(255, Math.round(nb * gain + 32));
+      }
+      return [Math.max(0, Math.min(255, nr)), Math.max(0, Math.min(255, ng)), Math.max(0, Math.min(255, nb))];
+    }
+
+    function refreshAccentRgb() {
+      try {
+        const probe = document.createElement('span');
+        probe.style.color = 'var(--desk-accent)';
+        probe.style.display = 'none';
+        document.body.appendChild(probe);
+        const cs = getComputedStyle(probe).color;
+        probe.remove();
+        const m = cs.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+        if (m) {
+          accentRgb = [Number(m[1]), Number(m[2]), Number(m[3])];
+        } else {
+          // Если CSS вернул oklch(...), вычисляем через 1x1 canvas
+          const ctx = glowCanvas.getContext('2d');
+          ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--desk-accent').trim() || '#e4e7ec';
+          ctx.fillRect(0, 0, 1, 1);
+          const d = ctx.getImageData(0, 0, 1, 1).data;
+          if (d[3] > 0) accentRgb = [d[0], d[1], d[2]];
+        }
+      } catch (_) {}
+    }
+
+    function updateCoverColor(dataUrl) {
+      if (!dataUrl) {
+        hasCoverColor = false;
+        coverRgb = [225, 228, 232];
+        drawVizFrame(false);
         return;
       }
       const img = new Image();
       img.onload = () => {
         try {
           const ctx = glowCanvas.getContext('2d');
+          ctx.clearRect(0, 0, 8, 8);
           ctx.drawImage(img, 0, 0, 8, 8);
           const data = ctx.getImageData(0, 0, 8, 8).data;
           let r = 0, g = 0, b = 0, n = 0;
           for (let i = 0; i < data.length; i += 4) {
             r += data[i]; g += data[i + 1]; b += data[i + 2]; n++;
           }
-          r = Math.round(r / n); g = Math.round(g / n); b = Math.round(b / n);
-          discStage.style.boxShadow = `0 0 38px rgba(${r}, ${g}, ${b}, 0.28)`;
+          if (n > 0) {
+            coverRgb = boostColor(r / n, g / n, b / n);
+            hasCoverColor = true;
+            drawVizFrame(false);
+          }
         } catch (_) {}
       };
       img.src = dataUrl;
     }
 
-    DeskAPI.onSettings((s) => {
-      coverGlow = s?.cover_glow !== false;
-      updateDiscGlow(coverGlow ? lastCoverUrl : '');
+    function pickColorRgb(kind) {
+      if (kind === 'mono') return [232, 235, 240];
+      if (kind === 'accent') return accentRgb;
+      return hasCoverColor ? coverRgb : accentRgb;
+    }
+
+    function drawClosedSmoothLoop(ctx, pts) {
+      const n = pts.length;
+      if (n < 3) return;
+      const last = pts[n - 1];
+      const first = pts[0];
+      ctx.beginPath();
+      ctx.moveTo((last.x + first.x) * 0.5, (last.y + first.y) * 0.5);
+      for (let i = 0; i < n; i++) {
+        const cur = pts[i];
+        const next = pts[(i + 1) % n];
+        const mx = (cur.x + next.x) * 0.5;
+        const my = (cur.y + next.y) * 0.5;
+        ctx.quadraticCurveTo(cur.x, cur.y, mx, my);
+      }
+      ctx.closePath();
+      ctx.stroke();
+    }
+
+    function resizeEqCanvas() {
+      const rect = discVizBox.getBoundingClientRect();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = Math.max(1, Math.round(rect.width * dpr));
+      const h = Math.max(1, Math.round(rect.height * dpr));
+      if (eqCanvas.width !== w || eqCanvas.height !== h) {
+        eqCanvas.width = w;
+        eqCanvas.height = h;
+      }
+    }
+
+    function drawVizFrame(advanceAnim = true) {
+      resizeEqCanvas();
+      const ctx = eqCanvas.getContext('2d');
+      const w = eqCanvas.width;
+      const h = eqCanvas.height;
+      ctx.clearRect(0, 0, w, h);
+
+      const cx = w * 0.5;
+      const cy = h * 0.5;
+      const boxRadius = Math.min(w, h) * 0.5;
+      const discRadius = boxRadius * 0.74;
+      const sens = Math.max(0.4, Math.min(2.0, Number(cfg.eq_sensitivity || 100) / 100));
+
+      const bassVal = Math.min(1.0, smoothBass * sens);
+      const levelVal = Math.min(1.0, smoothLevel * sens);
+
+      // Слой 1: мягкое радиальное свечение за пластинкой
+      const glowActive = cfg.eq_glow && smoothLevel > 0.008;
+      if (cfg.cover_glow || glowActive) {
+        const glowRgb = cfg.cover_glow && hasCoverColor ? coverRgb : pickColorRgb(cfg.eq_color);
+        const pulseScale = cfg.eq_glow ? (1.0 + bassVal * 0.14 + levelVal * 0.05) : 1.0;
+        const outerR = Math.min(boxRadius * 0.99, discRadius * 1.32 * pulseScale);
+        const innerR = discRadius * 0.72;
+        const alpha = cfg.cover_glow
+          ? (cfg.eq_glow ? Math.min(0.58, 0.18 + bassVal * 0.30 + levelVal * 0.12) : 0.22)
+          : Math.min(0.48, bassVal * 0.34 + levelVal * 0.12);
+
+        if (alpha > 0.01) {
+          const grad = ctx.createRadialGradient(cx, cy, innerR, cx, cy, outerR);
+          grad.addColorStop(0, `rgba(${glowRgb[0]}, ${glowRgb[1]}, ${glowRgb[2]}, ${alpha.toFixed(3)})`);
+          grad.addColorStop(0.58, `rgba(${glowRgb[0]}, ${glowRgb[1]}, ${glowRgb[2]}, ${(alpha * 0.42).toFixed(3)})`);
+          grad.addColorStop(1, `rgba(${glowRgb[0]}, ${glowRgb[1]}, ${glowRgb[2]}, 0)`);
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(cx, cy, outerR, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      // Слой 2: переплетающиеся волнистые линии вокруг пластинки
+      if (cfg.eq_waves && smoothLevel > 0.006) {
+        if (advanceAnim) {
+          wavePhase += 0.022 + bassVal * 0.025;
+        }
+        const waveRgb = pickColorRgb(cfg.eq_color);
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const maxSwing = Math.max(4, boxRadius - discRadius - 4 * dpr);
+        const baseR = discRadius + 2.5 * dpr;
+
+        const layers = [
+          { bandStart: 0, bandCount: 10, phaseOffset: 0.0, lobes: 7, ampScale: 0.96, alpha: 0.85, lineW: 1.75 * dpr, offsetR: 1.5 * dpr },
+          { bandStart: 5, bandCount: 12, phaseOffset: 2.15, lobes: 9, ampScale: 0.78, alpha: 0.62, lineW: 1.35 * dpr, offsetR: 3.0 * dpr },
+          { bandStart: 11, bandCount: 13, phaseOffset: 4.35, lobes: 12, ampScale: 0.58, alpha: 0.40, lineW: 1.05 * dpr, offsetR: 4.5 * dpr }
+        ];
+
+        for (const layer of layers) {
+          const pts = [];
+          for (let i = 0; i < NUM_POINTS; i++) {
+            const angle = (i / NUM_POINTS) * Math.PI * 2;
+            // Симметричная развёртка спектра по кругу, чтобы не было резкого шва на стыке 0..2pi
+            const halfT = Math.abs(((i / NUM_POINTS) * 2) - 1);
+            const bandF = layer.bandStart + halfT * (layer.bandCount - 1);
+            const b0 = Math.max(0, Math.min(23, Math.floor(bandF)));
+            const b1 = Math.max(0, Math.min(23, b0 + 1));
+            const frac = bandF - b0;
+            const bandEnergy = Math.min(1.0, (smoothBands[b0] * (1 - frac) + smoothBands[b1] * frac) * sens);
+
+            const harmonic = 0.55 + 0.45 * Math.sin(angle * layer.lobes + wavePhase * (layer.lobes % 2 === 0 ? -1 : 1) + layer.phaseOffset);
+            const ripple = 0.78 + 0.22 * Math.cos(angle * (layer.lobes + 4) - wavePhase * 1.4 + layer.phaseOffset);
+            const disp = bandEnergy * maxSwing * layer.ampScale * harmonic * ripple;
+            const rad = baseR + layer.offsetR + disp;
+
+            pts.push({
+              x: cx + Math.cos(angle) * rad,
+              y: cy + Math.sin(angle) * rad
+            });
+          }
+
+          ctx.strokeStyle = `rgba(${waveRgb[0]}, ${waveRgb[1]}, ${waveRgb[2]}, ${layer.alpha})`;
+          ctx.lineWidth = layer.lineW;
+          ctx.lineJoin = 'round';
+          ctx.lineCap = 'round';
+          drawClosedSmoothLoop(ctx, pts);
+        }
+      }
+    }
+
+    function tickAnimation() {
+      let maxEnergy = 0;
+      for (let i = 0; i < 24; i++) {
+        const t = audioActive ? targetBands[i] : 0;
+        const rate = t > smoothBands[i] ? 0.38 : 0.14;
+        smoothBands[i] += (t - smoothBands[i]) * rate;
+        if (smoothBands[i] < 0.002) smoothBands[i] = 0;
+        if (smoothBands[i] > maxEnergy) maxEnergy = smoothBands[i];
+      }
+      const tBass = audioActive ? targetBass : 0;
+      const tLevel = audioActive ? targetLevel : 0;
+      smoothBass += (tBass - smoothBass) * (tBass > smoothBass ? 0.42 : 0.14);
+      smoothLevel += (tLevel - smoothLevel) * (tLevel > smoothLevel ? 0.40 : 0.14);
+      if (smoothBass < 0.002) smoothBass = 0;
+      if (smoothLevel < 0.002) smoothLevel = 0;
+
+      drawVizFrame(true);
+
+      if (audioActive || maxEnergy > 0.004 || smoothLevel > 0.004) {
+        rafId = requestAnimationFrame(tickAnimation);
+      } else {
+        rafId = null;
+      }
+    }
+
+    function ensureAnimating() {
+      if (!rafId) {
+        rafId = requestAnimationFrame(tickAnimation);
+      }
+    }
+
+    function applyPlayerSettings(s) {
+      const prevExpanded = discVizBox.dataset.expanded;
+      const prevCompact = cfg.compact_mode;
+
+      cfg = { ...cfg, ...(s || {}) };
+
+      const expanded = Boolean(cfg.cover_glow || cfg.eq_glow || cfg.eq_waves);
+      discVizBox.dataset.expanded = expanded ? 'true' : 'false';
+
+      const spinOn = cfg.spin_enabled !== false;
+      vinylDisc.setAttribute('data-spin', spinOn ? 'true' : 'false');
+      const speedMap = { slow: '28s', normal: '16s', fast: '8s' };
+      vinylDisc.style.animationDuration = speedMap[cfg.spin_speed] || '16s';
+
+      const compact = Boolean(cfg.compact_mode);
+      playerDock.hidden = compact;
+      playerWrap.classList.toggle('player-wrap--compact', compact);
+
+      refreshAccentRgb();
+      drawVizFrame(false);
+
+      if (prevExpanded !== discVizBox.dataset.expanded || prevCompact !== compact) {
+        setTimeout(() => DeskAPI.desktop.requestRegions(), 40);
+      }
+    }
+
+    DeskAPI.onSettings((s) => applyPlayerSettings(s));
+    DeskAPI.onConfig(() => {
+      refreshAccentRgb();
+      drawVizFrame(false);
+    });
+
+    DeskAPI.onAudio((frame) => {
+      if (!frame) return;
+      audioActive = Boolean(frame.active);
+      const bands = frame.bands || [];
+      for (let i = 0; i < 24; i++) {
+        targetBands[i] = (bands[i] || 0) / 255;
+      }
+      targetBass = (frame.bass || 0) / 255;
+      targetLevel = (frame.level || 0) / 255;
+      if (audioActive || smoothLevel > 0.004) {
+        ensureAnimating();
+      }
     });
 
     DeskAPI.onSystem((sys) => {
@@ -406,8 +684,12 @@
         } else {
           albumCover.hidden = true;
         }
-        updateDiscGlow(nextUrl);
+        updateCoverColor(nextUrl);
       }
+    });
+
+    window.addEventListener('resize', () => {
+      drawVizFrame(false);
     });
 
     // Перемотка по клику на внешнее кольцо и громкость колёсиком мыши
@@ -455,6 +737,9 @@
     document.getElementById('btn-play').addEventListener('click', () => DeskAPI.media.playPause());
     document.getElementById('btn-next').addEventListener('click', () => DeskAPI.media.next());
     document.getElementById('btn-prev').addEventListener('click', () => DeskAPI.media.prev());
+
+    refreshAccentRgb();
+    drawVizFrame(false);
   </script>
 </body>
 </html>
