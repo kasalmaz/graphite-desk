@@ -16,7 +16,12 @@
       display: flex;
       flex-direction: column;
       gap: 8px;
-      transition: border-color var(--desk-dur-micro) var(--desk-ease);
+      outline: none;
+      transition: border-color var(--desk-dur-micro) var(--desk-ease),
+                  background-color var(--desk-dur-micro) var(--desk-ease);
+    }
+    .shelf-card:focus-within {
+      border-color: var(--desk-focus);
     }
     .shelf-card--drag {
       border-color: var(--desk-accent);
@@ -34,6 +39,7 @@
       display: flex;
       flex-direction: column;
       gap: 5px;
+      padding-right: 2px;
     }
     .shelf-list::-webkit-scrollbar {
       width: 4px;
@@ -52,9 +58,17 @@
       justify-content: center;
       text-align: center;
       padding: 12px;
-      gap: 4px;
+      gap: 6px;
       color: var(--desk-muted);
       font-size: 12px;
+      line-height: 1.4;
+      user-select: none;
+    }
+    .drop-hint-keys {
+      font-family: var(--desk-mono);
+      font-size: 10.5px;
+      color: var(--desk-ink-2);
+      opacity: 0.72;
     }
     .shelf-row {
       display: flex;
@@ -65,10 +79,26 @@
       border-radius: var(--desk-radius-pill);
       background: var(--desk-island-deep);
       border: 1px solid var(--desk-divider);
-      transition: background-color var(--desk-dur-micro) var(--desk-ease);
+      cursor: pointer;
+      user-select: none;
+      transition: background-color var(--desk-dur-micro) var(--desk-ease),
+                  border-color var(--desk-dur-micro) var(--desk-ease),
+                  opacity var(--desk-dur-micro) var(--desk-ease);
     }
     .shelf-row:hover {
       background: var(--desk-island-hover);
+    }
+    .shelf-row--selected {
+      background: var(--desk-island-active);
+      border-color: var(--desk-focus);
+      box-shadow: inset 2px 0 0 var(--desk-accent);
+    }
+    .shelf-row--selected:hover {
+      background: var(--desk-island-active);
+    }
+    .shelf-row--cut {
+      opacity: 0.45;
+      border-style: dashed;
     }
     .shelf-main {
       flex: 1;
@@ -85,10 +115,24 @@
       object-fit: contain;
       flex-shrink: 0;
     }
+    .shelf-badge-icon {
+      width: 24px;
+      height: 24px;
+      border-radius: 5px;
+      background: var(--desk-island);
+      border: 1px solid var(--desk-divider);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--desk-ink-2);
+      flex-shrink: 0;
+    }
     .shelf-meta {
+      flex: 1;
       min-width: 0;
       display: flex;
       flex-direction: column;
+      gap: 1px;
     }
     .shelf-name {
       font-size: 12px;
@@ -98,6 +142,18 @@
       overflow: hidden;
       text-overflow: ellipsis;
     }
+    .shelf-rename-input {
+      width: 100%;
+      height: 22px;
+      padding: 0 6px;
+      border-radius: 5px;
+      border: 1px solid var(--desk-accent);
+      background: var(--desk-canvas-base);
+      color: var(--desk-ink);
+      font-size: 12px;
+      font-weight: 500;
+      outline: none;
+    }
     .shelf-sub {
       font-size: 10px;
       color: var(--desk-muted);
@@ -106,7 +162,7 @@
     .shelf-btns {
       display: flex;
       align-items: center;
-      gap: 4px;
+      gap: 3px;
       flex-shrink: 0;
     }
     .mini-btn {
@@ -117,10 +173,24 @@
       border: 1px solid var(--desk-divider);
       font-size: 11px;
       color: var(--desk-ink-2);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: background-color var(--desk-dur-micro) var(--desk-ease),
+                  color var(--desk-dur-micro) var(--desk-ease),
+                  border-color var(--desk-dur-micro) var(--desk-ease);
     }
     .mini-btn:hover {
       background: var(--desk-island-active);
       color: var(--desk-ink);
+    }
+    .icon-btn {
+      width: 24px;
+      padding: 0;
+    }
+    .icon-btn--danger:hover {
+      border-color: var(--desk-danger);
+      color: var(--desk-danger);
     }
     .shelf-add-bar {
       display: flex;
@@ -140,14 +210,18 @@
     .shelf-input::placeholder {
       color: var(--desk-muted);
     }
+    .shelf-input:focus {
+      outline: none;
+      border-color: var(--desk-focus);
+    }
   </style>
 </head>
 <body>
-  <div id="shelf-card" class="desk-island shelf-card">
+  <div id="shelf-card" class="desk-island shelf-card" tabindex="0">
     <div class="desk-head" style="margin-bottom: 0;">
       <span class="desk-title">Карман</span>
       <div class="shelf-actions-head">
-        <span id="shelf-status" class="desk-note">0 объектов</span>
+        <span id="shelf-status" class="desk-note">0 шт.</span>
         <button type="button" id="btn-pick" class="mini-btn" title="Выбрать файл с диска">+ Файл</button>
         <button type="button" id="btn-clear" class="mini-btn" hidden>Очистить</button>
       </div>
@@ -156,7 +230,7 @@
     <div id="shelf-list" class="shelf-list"></div>
 
     <form id="shelf-form" class="shelf-add-bar">
-      <input id="shelf-input" class="shelf-input" type="text" placeholder="Брось файл сюда или вставь ссылку / текст..." />
+      <input id="shelf-input" class="shelf-input" type="text" placeholder="Брось файл, нажми Ctrl+V или вставь ссылку..." />
       <button type="submit" class="mini-btn">В карман</button>
     </form>
 
@@ -173,29 +247,151 @@
     const picker = document.getElementById('file-picker');
 
     let items = [];
+    let selectedId = null;
+    let cutId = null;
+    let editingId = null;
+    let statusTimer = null;
+
+    const SVG = {
+      copy: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="8" height="9" rx="1.5"/><path d="M11 3H4.5A1.5 1.5 0 0 0 3 4.5V11"/></svg>',
+      rename: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M11.3 2.7a1.5 1.5 0 0 1 2.1 2.1L5.8 12.4 3 13l.6-2.8 7.7-7.5z"/></svg>',
+      folder: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h2.8l1.2 1.5H12.5A1.5 1.5 0 0 1 14 6v5.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5v-7z"/></svg>',
+      remove: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg>',
+      link: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6.8 9.2a3 3 0 0 0 4.2 0l2-2a3 3 0 0 0-4.2-4.2L7.7 4"/><path d="M9.2 6.8a3 3 0 0 0-4.2 0l-2 2a3 3 0 1 0 4.2 4.2L8.3 12"/></svg>',
+      text: '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M3 4.5h10M3 8h10M3 11.5h6"/></svg>'
+    };
 
     function fmtSize(bytes) {
-      if (!bytes) return '';
+      if (!bytes) return 'папка';
       if (bytes < 1024) return `${bytes} Б`;
       if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} КБ`;
       return `${(bytes / (1024 * 1024)).toFixed(1)} МБ`;
     }
 
+    function resetStatusLabel() {
+      statusEl.textContent = `${items.length} шт.`;
+    }
+
     function flashStatus(txt) {
-      const prev = `${items.length} объ.`;
+      if (statusTimer) clearTimeout(statusTimer);
       statusEl.textContent = txt;
-      setTimeout(() => { statusEl.textContent = `${items.length} шт.`; }, 1800);
+      statusTimer = setTimeout(() => {
+        statusTimer = null;
+        resetStatusLabel();
+      }, 2000);
+    }
+
+    function getTargetId() {
+      if (selectedId && items.some((x) => x.id === selectedId)) return selectedId;
+      if (items.length === 1) return items[0].id;
+      return null;
+    }
+
+    function selectRow(id, focusCard = true) {
+      selectedId = id;
+      listEl.querySelectorAll('.shelf-row').forEach((row) => {
+        row.classList.toggle('shelf-row--selected', row.dataset.id === id);
+      });
+      if (focusCard && editingId === null) {
+        card.focus({ preventScroll: true });
+      }
+    }
+
+    function startRename(id) {
+      const it = items.find((x) => x.id === id);
+      if (!it) return;
+      selectedId = id;
+      editingId = id;
+      render();
+    }
+
+    async function doCopy(id) {
+      const targetId = id || getTargetId();
+      if (!targetId) {
+        if (items.length > 0) flashStatus('Выбери элемент');
+        return;
+      }
+      cutId = null;
+      const r = await DeskAPI.shelf.copy(targetId);
+      render();
+      flashStatus(r?.ok ? (r.message || 'Скопировано (Ctrl+V)') : (r?.error || 'Ошибка копирования'));
+    }
+
+    async function doCut(id) {
+      const targetId = id || getTargetId();
+      if (!targetId) {
+        if (items.length > 0) flashStatus('Выбери элемент');
+        return;
+      }
+      const r = await DeskAPI.shelf.cut(targetId);
+      if (r?.ok) {
+        if (Array.isArray(r.items)) items = r.items;
+        cutId = r.cut ? targetId : null;
+        if (!r.cut && selectedId === targetId) {
+          selectedId = items[0]?.id || null;
+        }
+        render();
+        flashStatus(r.message || 'Вырезано (Ctrl+V)');
+      } else {
+        flashStatus(r?.error || 'Не удалось вырезать');
+      }
+    }
+
+    async function doPaste() {
+      statusEl.textContent = 'Вставка...';
+      const r = await DeskAPI.shelf.paste();
+      if (r?.ok) {
+        items = r.items || [];
+        if (Array.isArray(r.added) && r.added.length > 0) {
+          selectedId = r.added[0].id;
+        }
+        render();
+        flashStatus(r.message || 'Вставлено');
+      } else {
+        resetStatusLabel();
+        flashStatus(r?.error || 'Буфер пуст');
+      }
+    }
+
+    async function doRemove(id) {
+      const targetId = id || getTargetId();
+      if (!targetId) {
+        if (items.length > 0) flashStatus('Выбери элемент');
+        return;
+      }
+      const prevIdx = items.findIndex((x) => x.id === targetId);
+      const r = await DeskAPI.shelf.remove(targetId);
+      if (r?.ok) {
+        items = r.items || [];
+        if (cutId === targetId) cutId = null;
+        if (selectedId === targetId) {
+          const next = items[prevIdx] || items[prevIdx - 1] || items[0] || null;
+          selectedId = next ? next.id : null;
+        }
+        render();
+        flashStatus('Удалено');
+      } else {
+        flashStatus(r?.error || 'Не удалось удалить');
+      }
     }
 
     function render() {
-      statusEl.textContent = `${items.length} шт.`;
+      if (!statusTimer) resetStatusLabel();
       clearBtn.hidden = items.length === 0;
+
+      if (selectedId && !items.some((x) => x.id === selectedId)) {
+        selectedId = null;
+      }
+      if (cutId && !items.some((x) => x.id === cutId)) {
+        cutId = null;
+      }
+
       listEl.innerHTML = '';
 
       if (items.length === 0) {
         const hint = document.createElement('div');
         hint.className = 'drop-hint';
-        hint.innerHTML = `<div>Перетащи сюда любой файл или картинку</div><div>Затем жми «Копировать» и вставляй через Ctrl+V в Telegram или Discord</div>`;
+        hint.innerHTML = `<div>Перетащи сюда файл или нажми Ctrl+V</div><div class="drop-hint-keys">Ctrl+C / Ctrl+X / Ctrl+V · F2 · Del</div>`;
         listEl.appendChild(hint);
         return;
       }
@@ -203,69 +399,157 @@
       items.forEach((it) => {
         const row = document.createElement('div');
         row.className = 'shelf-row';
+        row.dataset.id = it.id;
+        if (it.id === selectedId) row.classList.add('shelf-row--selected');
+        if (it.id === cutId) row.classList.add('shelf-row--cut');
 
-        const mainBtn = document.createElement('button');
-        mainBtn.type = 'button';
-        mainBtn.className = 'shelf-main';
-        mainBtn.title = 'Открыть';
+        const main = document.createElement('div');
+        main.className = 'shelf-main';
+        main.title = editingId === it.id ? '' : 'Клик — выбрать · Двойной клик — открыть';
 
         if (it.kind === 'file') {
           const img = document.createElement('img');
           img.className = 'shelf-icon';
           img.src = `/api/icon?path=${encodeURIComponent(it.stored_path)}`;
           img.alt = '';
-          mainBtn.appendChild(img);
+          main.appendChild(img);
+        } else {
+          const badge = document.createElement('div');
+          badge.className = 'shelf-badge-icon';
+          badge.innerHTML = it.kind === 'link' ? SVG.link : SVG.text;
+          main.appendChild(badge);
         }
 
         const meta = document.createElement('div');
         meta.className = 'shelf-meta';
-        const nm = document.createElement('div');
-        nm.className = 'shelf-name';
-        nm.textContent = it.name;
+
+        if (editingId === it.id) {
+          const renameInput = document.createElement('input');
+          renameInput.type = 'text';
+          renameInput.className = 'shelf-rename-input';
+          renameInput.value = it.name;
+
+          let finished = false;
+          const finishRename = async (commit) => {
+            if (finished) return;
+            finished = true;
+            const nextName = renameInput.value.trim();
+            editingId = null;
+            if (!commit || !nextName || nextName === it.name) {
+              render();
+              card.focus({ preventScroll: true });
+              return;
+            }
+            const r = await DeskAPI.shelf.rename(it.id, nextName);
+            if (r?.ok) {
+              if (Array.isArray(r.items)) items = r.items;
+              render();
+              flashStatus('Переименовано');
+            } else {
+              render();
+              flashStatus(r?.error || 'Ошибка переименования');
+            }
+            card.focus({ preventScroll: true });
+          };
+
+          renameInput.addEventListener('click', (e) => e.stopPropagation());
+          renameInput.addEventListener('dblclick', (e) => e.stopPropagation());
+          renameInput.addEventListener('keydown', (e) => {
+            e.stopPropagation();
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              finishRename(true);
+            } else if (e.key === 'Escape') {
+              e.preventDefault();
+              finishRename(false);
+            }
+          });
+          renameInput.addEventListener('blur', () => finishRename(true));
+
+          meta.appendChild(renameInput);
+          requestAnimationFrame(() => {
+            renameInput.focus();
+            const dot = it.kind === 'file' ? renameInput.value.lastIndexOf('.') : -1;
+            if (dot > 0) {
+              renameInput.setSelectionRange(0, dot);
+            } else {
+              renameInput.select();
+            }
+          });
+        } else {
+          const nm = document.createElement('div');
+          nm.className = 'shelf-name';
+          nm.textContent = it.name;
+          meta.appendChild(nm);
+        }
+
         const sub = document.createElement('div');
         sub.className = 'shelf-sub';
         sub.textContent = it.kind === 'file' ? fmtSize(it.size_bytes) : (it.kind === 'link' ? 'ссылка' : 'текст');
-        meta.appendChild(nm);
         meta.appendChild(sub);
-        mainBtn.appendChild(meta);
+        main.appendChild(meta);
 
-        mainBtn.addEventListener('click', () => DeskAPI.shelf.open(it.id));
+        row.addEventListener('click', () => {
+          if (editingId === it.id) return;
+          selectRow(it.id, true);
+        });
+        row.addEventListener('dblclick', () => {
+          if (editingId === it.id) return;
+          DeskAPI.shelf.open(it.id);
+        });
 
         const btns = document.createElement('div');
         btns.className = 'shelf-btns';
 
         const copyBtn = document.createElement('button');
         copyBtn.type = 'button';
-        copyBtn.className = 'mini-btn';
-        copyBtn.textContent = 'Ctrl+V';
-        copyBtn.title = 'Скопировать в буфер обмена';
-        copyBtn.addEventListener('click', async () => {
-          const r = await DeskAPI.shelf.copy(it.id);
-          flashStatus(r?.message || 'Скопировано!');
+        copyBtn.className = 'mini-btn icon-btn';
+        copyBtn.innerHTML = SVG.copy;
+        copyBtn.title = 'Копировать (Ctrl+C)';
+        copyBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          selectRow(it.id, true);
+          doCopy(it.id);
         });
         btns.appendChild(copyBtn);
+
+        const renameBtn = document.createElement('button');
+        renameBtn.type = 'button';
+        renameBtn.className = 'mini-btn icon-btn';
+        renameBtn.innerHTML = SVG.rename;
+        renameBtn.title = 'Переименовать (F2)';
+        renameBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          startRename(it.id);
+        });
+        btns.appendChild(renameBtn);
 
         if (it.kind === 'file') {
           const dirBtn = document.createElement('button');
           dirBtn.type = 'button';
-          dirBtn.className = 'mini-btn';
-          dirBtn.textContent = 'Папка';
+          dirBtn.className = 'mini-btn icon-btn';
+          dirBtn.innerHTML = SVG.folder;
           dirBtn.title = 'Показать в Проводнике';
-          dirBtn.addEventListener('click', () => DeskAPI.shelf.reveal(it.id));
+          dirBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            selectRow(it.id, true);
+            DeskAPI.shelf.reveal(it.id);
+          });
           btns.appendChild(dirBtn);
         }
 
         const delBtn = document.createElement('button');
         delBtn.type = 'button';
-        delBtn.className = 'mini-btn';
-        delBtn.textContent = '×';
-        delBtn.addEventListener('click', async () => {
-          const r = await DeskAPI.shelf.remove(it.id);
-          if (r?.items) { items = r.items; render(); }
+        delBtn.className = 'mini-btn icon-btn icon-btn--danger';
+        delBtn.innerHTML = SVG.remove;
+        delBtn.title = 'Удалить с диска (Delete)';
+        delBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          doRemove(it.id);
         });
         btns.appendChild(delBtn);
 
-        row.appendChild(mainBtn);
+        row.appendChild(main);
         row.appendChild(btns);
         listEl.appendChild(row);
       });
@@ -284,10 +568,23 @@
           reader.readAsDataURL(file);
         });
         const res = await DeskAPI.shelf.addFile(file.name, b64);
-        if (res?.items) {
+        if (res?.ok && res?.items) {
           items = res.items;
+          if (res.item?.id) selectedId = res.item.id;
           render();
+          resetStatusLabel();
+        } else {
+          flashStatus(res?.error || 'Ошибка сохранения');
         }
+      }
+    }
+
+    async function refreshShelf() {
+      if (editingId !== null) return;
+      const res = await DeskAPI.shelf.list();
+      if (res?.items) {
+        items = res.items;
+        render();
       }
     }
 
@@ -307,8 +604,85 @@
         const txt = e.dataTransfer?.getData('text/uri-list') || e.dataTransfer?.getData('text/plain');
         if (txt && txt.trim()) {
           const res = await DeskAPI.shelf.addText(txt.trim());
-          if (res?.items) { items = res.items; render(); }
+          if (res?.items) {
+            items = res.items;
+            if (res.item?.id) selectedId = res.item.id;
+            render();
+          }
         }
+      }
+    });
+
+    card.addEventListener('mousedown', (e) => {
+      if (e.target === inputEl || e.target.closest('.shelf-rename-input') || e.target.closest('button')) {
+        return;
+      }
+      card.focus({ preventScroll: true });
+    });
+
+    inputEl.addEventListener('paste', (e) => {
+      if (e.clipboardData?.files?.length > 0) {
+        e.preventDefault();
+        doPaste();
+      }
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (editingId !== null) return;
+
+      if (document.activeElement === inputEl) {
+        if (e.key === 'Escape') {
+          card.focus({ preventScroll: true });
+        }
+        return;
+      }
+
+      const mod = (e.ctrlKey || e.metaKey) && !e.altKey;
+      if (mod && e.code === 'KeyV') {
+        e.preventDefault();
+        doPaste();
+        return;
+      }
+      if (mod && e.code === 'KeyC') {
+        e.preventDefault();
+        doCopy(null);
+        return;
+      }
+      if (mod && e.code === 'KeyX') {
+        e.preventDefault();
+        doCut(null);
+        return;
+      }
+
+      if (e.key === 'Delete') {
+        e.preventDefault();
+        doRemove(null);
+        return;
+      }
+      if (e.key === 'F2') {
+        e.preventDefault();
+        const tid = getTargetId();
+        if (tid) startRename(tid);
+        return;
+      }
+      if (e.key === 'Enter' && selectedId) {
+        e.preventDefault();
+        DeskAPI.shelf.open(selectedId);
+        return;
+      }
+      if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && items.length > 0) {
+        e.preventDefault();
+        const curIdx = items.findIndex((x) => x.id === selectedId);
+        let nextIdx = 0;
+        if (e.key === 'ArrowDown') {
+          nextIdx = curIdx < 0 ? 0 : Math.min(items.length - 1, curIdx + 1);
+        } else {
+          nextIdx = curIdx < 0 ? items.length - 1 : Math.max(0, curIdx - 1);
+        }
+        const nextId = items[nextIdx].id;
+        selectRow(nextId, true);
+        const rowEl = listEl.querySelector(`.shelf-row[data-id="${nextId}"]`);
+        rowEl?.scrollIntoView({ block: 'nearest' });
       }
     });
 
@@ -318,9 +692,18 @@
       picker.value = '';
     });
 
-    document.getElementById('btn-clear').addEventListener('click', async () => {
+    clearBtn.addEventListener('click', async () => {
       const res = await DeskAPI.shelf.clear();
-      if (res?.ok) { items = []; render(); }
+      if (res?.ok) {
+        items = [];
+        selectedId = null;
+        cutId = null;
+        render();
+        flashStatus('Карман очищен');
+      } else {
+        await refreshShelf();
+        flashStatus(res?.error || 'Не удалось очистить всё');
+      }
     });
 
     document.getElementById('shelf-form').addEventListener('submit', async (e) => {
@@ -329,13 +712,17 @@
       if (!val) return;
       inputEl.value = '';
       const res = await DeskAPI.shelf.addText(val);
-      if (res?.items) { items = res.items; render(); }
+      if (res?.items) {
+        items = res.items;
+        if (res.item?.id) selectedId = res.item.id;
+        render();
+      }
     });
 
-    DeskAPI.shelf.list().then((res) => {
-      items = res?.items || [];
-      render();
-    });
+    DeskAPI.onShelfChanged(refreshShelf);
+    window.addEventListener('focus', refreshShelf);
+
+    refreshShelf();
   </script>
 </body>
 </html>

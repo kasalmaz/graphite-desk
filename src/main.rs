@@ -596,6 +596,28 @@ fn main() {
                             continue;
                         }
 
+                        if pkt.action == "shelf.paste" {
+                            let sm = Arc::clone(&shelf_mgr);
+                            let q_bg = Arc::clone(&queue);
+                            let win_bg = Arc::clone(&native_win);
+                            let rid = req_id.clone();
+                            thread::spawn(move || {
+                                let res = match sm.paste_from_clipboard() {
+                                    Ok((added, message)) => json!({
+                                        "ok": true,
+                                        "added": added,
+                                        "message": message,
+                                        "items": sm.list()
+                                    }),
+                                    Err(e) => json!({ "ok": false, "error": e }),
+                                };
+                                if let Some(id) = rid {
+                                    push_event(&q_bg, &win_bg, AppEvent::ResolveAsync(id, res));
+                                }
+                            });
+                            continue;
+                        }
+
                         let response_data: Value = match pkt.action.as_str() {
                             "desktop.setRegions" => {
                                 let full_screen = pkt
@@ -739,6 +761,30 @@ fn main() {
                                 let id = pkt.payload.get("id").and_then(|v| v.as_str()).unwrap_or("");
                                 match shelf_mgr.copy_to_clipboard(id) {
                                     Ok(msg_txt) => json!({ "ok": true, "message": msg_txt }),
+                                    Err(e) => json!({ "ok": false, "error": e }),
+                                }
+                            }
+                            "shelf.cut" => {
+                                let id = pkt.payload.get("id").and_then(|v| v.as_str()).unwrap_or("");
+                                match shelf_mgr.cut_to_clipboard(id) {
+                                    Ok((msg_txt, removed)) => json!({
+                                        "ok": true,
+                                        "message": msg_txt,
+                                        "cut": !removed,
+                                        "items": shelf_mgr.list()
+                                    }),
+                                    Err(e) => json!({ "ok": false, "error": e }),
+                                }
+                            }
+                            "shelf.rename" => {
+                                let id = pkt.payload.get("id").and_then(|v| v.as_str()).unwrap_or("");
+                                let name = pkt.payload.get("name").and_then(|v| v.as_str()).unwrap_or("");
+                                match shelf_mgr.rename_item(id, name) {
+                                    Ok(item) => json!({
+                                        "ok": true,
+                                        "item": item,
+                                        "items": shelf_mgr.list()
+                                    }),
                                     Err(e) => json!({ "ok": false, "error": e }),
                                 }
                             }

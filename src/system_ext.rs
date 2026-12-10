@@ -12,11 +12,12 @@ use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{BOOL, HANDLE, HGLOBAL, HWND};
+use windows::Win32::Graphics::Gdi::{BITMAPINFOHEADER, BI_BITFIELDS, BI_RGB};
 use windows::Win32::System::DataExchange::{
-    CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardSequenceNumber, OpenClipboard,
-    SetClipboardData,
+    CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardSequenceNumber,
+    IsClipboardFormatAvailable, OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
 };
-use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
+use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE};
 use windows::Win32::System::Registry::{
     RegCloseKey, RegDeleteValueW, RegGetValueW, RegOpenKeyExW, RegSetValueExW, HKEY,
     HKEY_CURRENT_USER, KEY_SET_VALUE, REG_SZ, RRF_RT_REG_SZ,
@@ -24,8 +25,11 @@ use windows::Win32::System::Registry::{
 use windows::Win32::UI::Shell::{ShellExecuteW, DROPFILES};
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
+const CF_DIB_U32: u32 = 8;
 const CF_UNICODETEXT_U32: u32 = 13;
 const CF_HDROP_U32: u32 = 15;
+const DROPEFFECT_COPY: u32 = 1;
+const DROPEFFECT_MOVE: u32 = 2;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 #[derive(Debug, Clone, Serialize)]
@@ -77,26 +81,47 @@ impl ClipboardTracker {
     }
 }
 
+fn open_clipboard_with_retry() -> Result<(), String> {
+    let mut last_err = String::new();
+    for attempt in 0..4 {
+        if attempt > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(15));
+        }
+        match unsafe { OpenClipboard(HWND::default()) } {
+            Ok(()) => return Ok(()),
+            Err(e) => last_err = e.to_string(),
+        }
+    }
+    Err(format!("Не удалось открыть буфер обмена: {last_err}"))
+}
+
+fn read_clipboard_text_unlocked() -> Option<String> {
+    unsafe {
+        let handle = GetClipboardData(CF_UNICODETEXT_U32).ok()?;
+        let hglobal = HGLOBAL(handle.0);
+        let max_bytes = GlobalSize(hglobal);
+        let ptr = GlobalLock(hglobal) as *const u16;
+        if ptr.is_null() {
+            return None;
+        }
+        let max_chars = (max_bytes / 2).min(65536);
+        let mut len = 0usize;
+        while len < max_chars && *ptr.add(len) != 0 {
+            len += 1;
+        }
+        let slice = std::slice::from_raw_parts(ptr, len);
+        let text = String::from_utf16_lossy(slice);
+        let _ = GlobalUnlock(hglobal);
+        Some(text)
+    }
+}
+
 fn read_clipboard_text() -> Option<String> {
     unsafe {
         if OpenClipboard(HWND::default()).is_err() {
             return None;
         }
-        let res = (|| -> Option<String> {
-            let handle = GetClipboardData(CF_UNICODETEXT_U32).ok()?;
-            let ptr = GlobalLock(HGLOBAL(handle.0)) as *const u16;
-            if ptr.is_null() {
-                return None;
-            }
-            let mut len = 0usize;
-            while len < 8192 && *ptr.add(len) != 0 {
-                len += 1;
-            }
-            let slice = std::slice::from_raw_parts(ptr, len);
-            let text = String::from_utf16_lossy(slice);
-            let _ = GlobalUnlock(HGLOBAL(handle.0));
-            Some(text)
-        })();
+        let res = read_clipboard_text_unlocked();
         let _ = CloseClipboard();
         res
     }
@@ -107,7 +132,7 @@ pub fn write_clipboard_text(text: &str) -> Result<(), String> {
     let byte_len = wide.len() * 2;
 
     unsafe {
-        OpenClipboard(HWND::default()).map_err(|e| format!("Не удалось открыть буфер обмена: {e}"))?;
+        open_clipboard_with_retry()?;
         let _ = EmptyClipboard();
 
         let hmem = match GlobalAlloc(GMEM_MOVEABLE, byte_len) {
@@ -132,7 +157,7 @@ pub fn write_clipboard_text(text: &str) -> Result<(), String> {
     }
 }
 
-pub fn write_clipboard_files(paths: &[PathBuf]) -> Result<(), String> {
+pub fn write_clipboard_files(paths: &[PathBuf], is_cut: bool) -> Result<(), String> {
     let valid: Vec<PathBuf> = paths.iter().filter(|p| p.exists()).cloned().collect();
     if valid.is_empty() {
         return Err("Файл не найден на диске".into());
@@ -150,7 +175,7 @@ pub fn write_clipboard_files(paths: &[PathBuf]) -> Result<(), String> {
     let total_bytes = header_size + wide_paths.len() * 2;
 
     unsafe {
-        OpenClipboard(HWND::default()).map_err(|e| format!("Не удалось открыть буфер обмена: {e}"))?;
+        open_clipboard_with_retry()?;
         let _ = EmptyClipboard();
 
         let hmem = match GlobalAlloc(GMEM_MOVEABLE, total_bytes) {
@@ -182,9 +207,267 @@ pub fn write_clipboard_files(paths: &[PathBuf]) -> Result<(), String> {
         let _ = GlobalUnlock(hmem);
 
         let set_res = SetClipboardData(CF_HDROP_U32, HANDLE(hmem.0));
+        if let Err(e) = set_res {
+            let _ = CloseClipboard();
+            return Err(format!("Не удалось скопировать файл в буфер: {e}"));
+        }
+
+        // Устанавливаем Preferred DropEffect (1 = Copy, 2 = Move/Cut) для Проводника Windows
+        let fmt_eff = RegisterClipboardFormatW(w!("Preferred DropEffect"));
+        if fmt_eff != 0 {
+            if let Ok(heff) = GlobalAlloc(GMEM_MOVEABLE, 4) {
+                let eff_ptr = GlobalLock(heff) as *mut u8;
+                if !eff_ptr.is_null() {
+                    let eff_val = if is_cut { DROPEFFECT_MOVE } else { DROPEFFECT_COPY };
+                    copy_nonoverlapping(eff_val.to_le_bytes().as_ptr(), eff_ptr, 4);
+                    let _ = GlobalUnlock(heff);
+                    let _ = SetClipboardData(fmt_eff, HANDLE(heff.0));
+                }
+            }
+        }
+
         let _ = CloseClipboard();
-        set_res.map(|_| ()).map_err(|e| format!("Не удалось скопировать файл в буфер: {e}"))
+        Ok(())
     }
+}
+
+enum ClipboardPayload {
+    Files { paths: Vec<PathBuf>, is_move: bool },
+    PngBytes(Vec<u8>),
+    Text(String),
+    Empty,
+}
+
+fn read_clipboard_payload() -> Result<ClipboardPayload, String> {
+    open_clipboard_with_retry()?;
+    let payload = unsafe {
+        if IsClipboardFormatAvailable(CF_HDROP_U32).is_ok() {
+            let paths = read_clipboard_hdrop_unlocked();
+            if !paths.is_empty() {
+                let is_move = read_clipboard_drop_effect_is_move_unlocked();
+                ClipboardPayload::Files { paths, is_move }
+            } else {
+                ClipboardPayload::Empty
+            }
+        } else if let Some(png) = read_clipboard_image_unlocked() {
+            ClipboardPayload::PngBytes(png)
+        } else if let Some(txt) = read_clipboard_text_unlocked() {
+            if !txt.trim().is_empty() {
+                ClipboardPayload::Text(txt)
+            } else {
+                ClipboardPayload::Empty
+            }
+        } else {
+            ClipboardPayload::Empty
+        }
+    };
+    unsafe {
+        let _ = CloseClipboard();
+    }
+    Ok(payload)
+}
+
+unsafe fn read_clipboard_drop_effect_is_move_unlocked() -> bool {
+    let fmt_eff = RegisterClipboardFormatW(w!("Preferred DropEffect"));
+    if fmt_eff == 0 || IsClipboardFormatAvailable(fmt_eff).is_err() {
+        return false;
+    }
+    let Ok(handle) = GetClipboardData(fmt_eff) else {
+        return false;
+    };
+    let hglobal = HGLOBAL(handle.0);
+    if GlobalSize(hglobal) < 4 {
+        return false;
+    }
+    let ptr = GlobalLock(hglobal) as *const u8;
+    if ptr.is_null() {
+        return false;
+    }
+    let mut buf = [0u8; 4];
+    copy_nonoverlapping(ptr, buf.as_mut_ptr(), 4);
+    let _ = GlobalUnlock(hglobal);
+    let val = u32::from_le_bytes(buf);
+    (val & DROPEFFECT_MOVE) != 0
+}
+
+unsafe fn read_clipboard_hdrop_unlocked() -> Vec<PathBuf> {
+    let Ok(handle) = GetClipboardData(CF_HDROP_U32) else {
+        return Vec::new();
+    };
+    let hglobal = HGLOBAL(handle.0);
+    let total_size = GlobalSize(hglobal);
+    if total_size < size_of::<DROPFILES>() {
+        return Vec::new();
+    }
+    let ptr = GlobalLock(hglobal) as *const u8;
+    if ptr.is_null() {
+        return Vec::new();
+    }
+
+    let df = std::ptr::read_unaligned(ptr as *const DROPFILES);
+    let offset = df.pFiles as usize;
+    let mut out = Vec::new();
+
+    if offset < total_size {
+        let data = std::slice::from_raw_parts(ptr.add(offset), total_size - offset);
+        if df.fWide.as_bool() {
+            let mut i = 0usize;
+            let mut cur: Vec<u16> = Vec::new();
+            while i + 1 < data.len() {
+                let code = u16::from_le_bytes([data[i], data[i + 1]]);
+                i += 2;
+                if code == 0 {
+                    if cur.is_empty() {
+                        break;
+                    }
+                    let s = String::from_utf16_lossy(&cur);
+                    out.push(PathBuf::from(s));
+                    cur.clear();
+                } else {
+                    cur.push(code);
+                }
+            }
+        } else {
+            let mut cur: Vec<u8> = Vec::new();
+            for &b in data {
+                if b == 0 {
+                    if cur.is_empty() {
+                        break;
+                    }
+                    let s = String::from_utf8_lossy(&cur).to_string();
+                    out.push(PathBuf::from(s));
+                    cur.clear();
+                } else {
+                    cur.push(b);
+                }
+            }
+        }
+    }
+
+    let _ = GlobalUnlock(hglobal);
+    out
+}
+
+unsafe fn read_clipboard_image_unlocked() -> Option<Vec<u8>> {
+    let fmt_png = RegisterClipboardFormatW(w!("PNG"));
+    if fmt_png != 0 && IsClipboardFormatAvailable(fmt_png).is_ok() {
+        if let Ok(handle) = GetClipboardData(fmt_png) {
+            let hglobal = HGLOBAL(handle.0);
+            let total_size = GlobalSize(hglobal);
+            if total_size > 8 && total_size <= 64 * 1024 * 1024 {
+                let ptr = GlobalLock(hglobal) as *const u8;
+                if !ptr.is_null() {
+                    let slice = std::slice::from_raw_parts(ptr, total_size);
+                    let bytes = slice.to_vec();
+                    let _ = GlobalUnlock(hglobal);
+                    if bytes.starts_with(&[0x89, b'P', b'N', b'G']) {
+                        return Some(bytes);
+                    }
+                }
+            }
+        }
+    }
+
+    if IsClipboardFormatAvailable(CF_DIB_U32).is_ok() {
+        if let Ok(handle) = GetClipboardData(CF_DIB_U32) {
+            let hglobal = HGLOBAL(handle.0);
+            let total_size = GlobalSize(hglobal);
+            if total_size >= size_of::<BITMAPINFOHEADER>() && total_size <= 64 * 1024 * 1024 {
+                let ptr = GlobalLock(hglobal) as *const u8;
+                if !ptr.is_null() {
+                    let slice = std::slice::from_raw_parts(ptr, total_size);
+                    let res = dib_to_png(slice);
+                    let _ = GlobalUnlock(hglobal);
+                    if res.is_some() {
+                        return res;
+                    }
+                }
+            }
+        }
+    }
+
+    None
+}
+
+fn dib_to_png(dib: &[u8]) -> Option<Vec<u8>> {
+    if dib.len() < size_of::<BITMAPINFOHEADER>() {
+        return None;
+    }
+    let bih = unsafe { std::ptr::read_unaligned(dib.as_ptr() as *const BITMAPINFOHEADER) };
+    let header_size = bih.biSize as usize;
+    if header_size < size_of::<BITMAPINFOHEADER>() || header_size > dib.len() {
+        return None;
+    }
+
+    let w_i32 = bih.biWidth;
+    let h_i32 = bih.biHeight;
+    if w_i32 <= 0 || w_i32 > 8192 || h_i32 == 0 || h_i32.abs() > 8192 {
+        return None;
+    }
+
+    let width = w_i32 as u32;
+    let height = h_i32.unsigned_abs();
+    let top_down = h_i32 < 0;
+    let bpp = bih.biBitCount;
+    let compression = bih.biCompression;
+
+    if bpp != 24 && bpp != 32 {
+        return None;
+    }
+    if compression != BI_RGB.0 && compression != BI_BITFIELDS.0 {
+        return None;
+    }
+
+    let mut pixel_offset = header_size;
+    if header_size == 40 && compression == BI_BITFIELDS.0 {
+        pixel_offset = pixel_offset.saturating_add(12);
+    } else if bih.biClrUsed > 0 {
+        pixel_offset = pixel_offset.saturating_add((bih.biClrUsed as usize) * 4);
+    }
+
+    let row_stride = (((width as usize * bpp as usize) + 31) / 32) * 4;
+    let needed = pixel_offset.checked_add(row_stride.checked_mul(height as usize)?)?;
+    if needed > dib.len() {
+        return None;
+    }
+
+    let pixels = &dib[pixel_offset..needed];
+    let mut rgba = Vec::with_capacity((width as usize) * (height as usize) * 4);
+
+    let mut any_alpha = false;
+    if bpp == 32 {
+        'scan: for y in 0..(height as usize) {
+            let row = &pixels[y * row_stride..y * row_stride + (width as usize) * 4];
+            for px in row.chunks_exact(4) {
+                if px[3] != 0 {
+                    any_alpha = true;
+                    break 'scan;
+                }
+            }
+        }
+    }
+
+    for y in 0..(height as usize) {
+        let src_y = if top_down { y } else { (height as usize) - 1 - y };
+        let row = &pixels[src_y * row_stride..];
+        if bpp == 32 {
+            for px in row[..(width as usize) * 4].chunks_exact(4) {
+                rgba.push(px[2]);
+                rgba.push(px[1]);
+                rgba.push(px[0]);
+                rgba.push(if any_alpha { px[3] } else { 255 });
+            }
+        } else {
+            for px in row[..(width as usize) * 3].chunks_exact(3) {
+                rgba.push(px[2]);
+                rgba.push(px[1]);
+                rgba.push(px[0]);
+                rgba.push(255);
+            }
+        }
+    }
+
+    Some(crate::icons::encode_rgba_png(width, height, &rgba))
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -425,8 +708,8 @@ impl ShelfManager {
             .ok_or_else(|| "Элемент не найден".to_string())?;
 
         if item.kind == "file" {
-            write_clipboard_files(&[PathBuf::from(&item.stored_path)])?;
-            Ok("Файл скопирован (Ctrl+V)".into())
+            write_clipboard_files(&[PathBuf::from(&item.stored_path)], false)?;
+            Ok("Скопировано (Ctrl+V)".into())
         } else {
             let txt = if !item.text_preview.is_empty() {
                 item.text_preview
@@ -435,6 +718,204 @@ impl ShelfManager {
             };
             write_clipboard_text(&txt)?;
             Ok("Скопировано в буфер".into())
+        }
+    }
+
+    pub fn cut_to_clipboard(&self, id: &str) -> Result<(String, bool), String> {
+        let _g = self.lock.lock().unwrap();
+        let mut items = self.load_unlocked();
+        let pos = items
+            .iter()
+            .position(|it| it.id == id)
+            .ok_or_else(|| "Элемент не найден".to_string())?;
+
+        if items[pos].kind == "file" {
+            write_clipboard_files(&[PathBuf::from(&items[pos].stored_path)], true)?;
+            Ok(("Вырезано (Ctrl+V в папку)".into(), false))
+        } else {
+            let txt = if !items[pos].text_preview.is_empty() {
+                items[pos].text_preview.clone()
+            } else {
+                items[pos].stored_path.clone()
+            };
+            write_clipboard_text(&txt)?;
+            items.remove(pos);
+            self.save_unlocked(&items);
+            Ok(("Вырезано в буфер".into(), true))
+        }
+    }
+
+    pub fn rename_item(&self, id: &str, new_name: &str) -> Result<ShelfItem, String> {
+        let trimmed = new_name.trim();
+        if trimmed.is_empty() {
+            return Err("Имя не может быть пустым".into());
+        }
+
+        let _g = self.lock.lock().unwrap();
+        let mut items = self.load_unlocked();
+        let pos = items
+            .iter()
+            .position(|it| it.id == id)
+            .ok_or_else(|| "Элемент не найден".to_string())?;
+
+        if items[pos].kind == "file" {
+            let old_path = PathBuf::from(&items[pos].stored_path);
+            if !old_path.exists() {
+                return Err("Файл не найден на диске".into());
+            }
+
+            let mut final_name = sanitize_filename(trimmed);
+            if old_path.is_file() && !trimmed.contains('.') {
+                if let Some(ext) = old_path.extension().and_then(|e| e.to_str()) {
+                    if !ext.is_empty() {
+                        final_name = sanitize_filename(&format!("{trimmed}.{ext}"));
+                    }
+                }
+            }
+
+            if final_name == items[pos].name {
+                return Ok(items[pos].clone());
+            }
+
+            let target_path = if final_name.to_lowercase() == items[pos].name.to_lowercase() {
+                self.shelf_dir.join(&final_name)
+            } else {
+                unique_path(&self.shelf_dir, &final_name)
+            };
+
+            fs::rename(&old_path, &target_path)
+                .map_err(|e| format!("Не удалось переименовать файл: {e}"))?;
+
+            let actual_name = target_path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or(&final_name)
+                .to_string();
+
+            items[pos].name = actual_name;
+            items[pos].stored_path = target_path.to_string_lossy().to_string();
+            let updated = items[pos].clone();
+            self.save_unlocked(&items);
+            Ok(updated)
+        } else {
+            items[pos].name = trimmed.chars().take(80).collect();
+            let updated = items[pos].clone();
+            self.save_unlocked(&items);
+            Ok(updated)
+        }
+    }
+
+    pub fn paste_from_clipboard(&self) -> Result<(Vec<ShelfItem>, String), String> {
+        let payload = read_clipboard_payload()?;
+        match payload {
+            ClipboardPayload::Empty => Err("В буфере нет файла, картинки или текста".into()),
+            ClipboardPayload::Text(txt) => {
+                let item = self.add_text(&txt)?;
+                Ok((vec![item], "Вставлено из буфера".into()))
+            }
+            ClipboardPayload::PngBytes(bytes) => {
+                let _g = self.lock.lock().unwrap();
+                let _ = fs::create_dir_all(&self.shelf_dir);
+                let mut items = self.load_unlocked();
+                let base_name = format!("screenshot_{}.png", unix_now());
+                let target_path = unique_path(&self.shelf_dir, &base_name);
+                fs::write(&target_path, &bytes)
+                    .map_err(|e| format!("Ошибка сохранения скриншота: {e}"))?;
+
+                let actual_name = target_path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or(&base_name)
+                    .to_string();
+
+                let item = ShelfItem {
+                    id: format!("sh_{}", unix_nanos()),
+                    kind: "file".to_string(),
+                    name: actual_name,
+                    size_bytes: bytes.len() as u64,
+                    stored_path: target_path.to_string_lossy().to_string(),
+                    text_preview: String::new(),
+                    added_ts: unix_now(),
+                };
+
+                items.insert(0, item.clone());
+                self.save_unlocked(&items);
+                Ok((vec![item], "Скриншот добавлен".into()))
+            }
+            ClipboardPayload::Files { paths, is_move } => {
+                let _g = self.lock.lock().unwrap();
+                let _ = fs::create_dir_all(&self.shelf_dir);
+                let mut items = self.load_unlocked();
+                let mut added = Vec::new();
+
+                for (idx, src) in paths.into_iter().enumerate() {
+                    if !src.exists() {
+                        continue;
+                    }
+                    if is_move && is_inside_dir(&src, &self.shelf_dir) {
+                        continue;
+                    }
+                    let raw_name = src
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or("file.bin");
+                    let clean_name = sanitize_filename(raw_name);
+                    let dst = unique_path(&self.shelf_dir, &clean_name);
+
+                    let size_bytes = if src.is_file() {
+                        if is_move {
+                            if fs::rename(&src, &dst).is_err() {
+                                fs::copy(&src, &dst)
+                                    .map_err(|e| format!("Ошибка копирования {clean_name}: {e}"))?;
+                                let _ = remove_path_with_retries(&src);
+                            }
+                        } else {
+                            fs::copy(&src, &dst)
+                                .map_err(|e| format!("Ошибка копирования {clean_name}: {e}"))?;
+                        }
+                        fs::metadata(&dst).map(|m| m.len()).unwrap_or(0)
+                    } else if src.is_dir() {
+                        let mut file_count = 0usize;
+                        let mut total_bytes = 0u64;
+                        copy_dir_recursive(&src, &dst, &mut file_count, &mut total_bytes)?;
+                        if is_move {
+                            let _ = remove_path_with_retries(&src);
+                        }
+                        0
+                    } else {
+                        continue;
+                    };
+
+                    let actual_name = dst
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or(&clean_name)
+                        .to_string();
+
+                    let item = ShelfItem {
+                        id: format!("sh_{}_{}", unix_nanos(), idx),
+                        kind: "file".to_string(),
+                        name: actual_name,
+                        size_bytes,
+                        stored_path: dst.to_string_lossy().to_string(),
+                        text_preview: String::new(),
+                        added_ts: unix_now(),
+                    };
+                    items.insert(0, item.clone());
+                    added.push(item);
+                }
+
+                if added.is_empty() {
+                    return Err("Не удалось вставить файлы из буфера".into());
+                }
+                self.save_unlocked(&items);
+                let msg = if added.len() == 1 {
+                    format!("Вставлено: {}", added[0].name)
+                } else {
+                    format!("Вставлено: {} шт.", added.len())
+                };
+                Ok((added, msg))
+            }
         }
     }
 
@@ -599,6 +1080,38 @@ pub fn set_autostart(enable: bool) -> Result<(), String> {
         }
         Ok(())
     }
+}
+
+fn copy_dir_recursive(
+    src: &Path,
+    dst: &Path,
+    file_count: &mut usize,
+    total_bytes: &mut u64,
+) -> Result<(), String> {
+    const MAX_FILES: usize = 300;
+    const MAX_BYTES: u64 = 200 * 1024 * 1024;
+
+    fs::create_dir_all(dst).map_err(|e| format!("Не удалось создать папку: {e}"))?;
+    let entries = fs::read_dir(src).map_err(|e| format!("Ошибка чтения папки: {e}"))?;
+    for entry in entries.flatten() {
+        let from = entry.path();
+        let to = dst.join(entry.file_name());
+        if from.is_dir() {
+            copy_dir_recursive(&from, &to, file_count, total_bytes)?;
+        } else if from.is_file() {
+            *file_count += 1;
+            if *file_count > MAX_FILES {
+                return Err("Слишком много файлов в папке (> 300)".into());
+            }
+            let len = fs::metadata(&from).map(|m| m.len()).unwrap_or(0);
+            *total_bytes = total_bytes.saturating_add(len);
+            if *total_bytes > MAX_BYTES {
+                return Err("Папка больше 200 МБ".into());
+            }
+            fs::copy(&from, &to).map_err(|e| format!("Ошибка копирования файла: {e}"))?;
+        }
+    }
+    Ok(())
 }
 
 fn normalize_win_path(p: &Path) -> String {
@@ -766,6 +1279,30 @@ mod tests {
         let item = mgr.add_file_base64("moved.txt", &STANDARD.encode(b"abc")).unwrap();
         fs::remove_file(&item.stored_path).unwrap();
         assert!(mgr.list().is_empty());
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn shelf_rename_file_and_text() {
+        let tmp = std::env::temp_dir().join(format!("gd_shelf_rename_{}", unix_nanos()));
+        let mgr = ShelfManager::new(&tmp);
+
+        let item = mgr.add_file_base64("draft.txt", &STANDARD.encode(b"rename test")).unwrap();
+        let renamed_same_ext = mgr.rename_item(&item.id, "final_report").unwrap();
+        assert_eq!(renamed_same_ext.name, "final_report.txt");
+        assert!(!Path::new(&item.stored_path).exists());
+        assert!(Path::new(&renamed_same_ext.stored_path).exists());
+
+        let renamed_new_ext = mgr.rename_item(&item.id, "readme.md").unwrap();
+        assert_eq!(renamed_new_ext.name, "readme.md");
+        assert!(!Path::new(&renamed_same_ext.stored_path).exists());
+        assert!(Path::new(&renamed_new_ext.stored_path).exists());
+
+        let link = mgr.add_text("https://github.com/kasalmaz/graphite-desk").unwrap();
+        let renamed_link = mgr.rename_item(&link.id, "Репозиторий").unwrap();
+        assert_eq!(renamed_link.name, "Репозиторий");
+        assert_eq!(renamed_link.stored_path, "https://github.com/kasalmaz/graphite-desk");
 
         let _ = fs::remove_dir_all(&tmp);
     }
