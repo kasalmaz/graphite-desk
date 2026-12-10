@@ -7,11 +7,13 @@
   "default_enabled": true,
   "default_col": 5,
   "default_row": 1,
-  "default_size": "l",
+  "default_size": "m",
+  "min_cols": 2,
+  "min_rows": 2,
   "sizes": {
-    "s": [3, 4],
-    "m": [5, 5],
-    "l": [6, 6]
+    "s": [3, 3],
+    "m": [4, 4],
+    "l": [5, 5]
   },
   "permissions": [],
   "entry": "index.html",

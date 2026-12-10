@@ -17,21 +17,28 @@
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      gap: clamp(6px, 2.6cqh, 18px);
-      padding: clamp(6px, 2.2cqmin, 16px);
+      gap: clamp(4px, 1.6cqh, 12px);
+      padding: clamp(2px, 1cqmin, 8px);
+    }
+    .disc-slot {
+      flex: 1 1 0;
+      min-height: 0;
+      min-width: 0;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      container-type: size;
     }
     .disc-viz-box {
       position: relative;
-      width: clamp(130px, min(68cqh, 92cqw), 560px);
-      height: clamp(130px, min(68cqh, 92cqw), 560px);
+      width: min(100cqw, 100cqh);
+      height: min(100cqw, 100cqh);
       display: flex;
       align-items: center;
       justify-content: center;
       flex-shrink: 0;
-    }
-    .player-wrap--compact .disc-viz-box {
-      width: clamp(140px, min(78cqh, 94cqw), 620px);
-      height: clamp(140px, min(78cqh, 94cqw), 620px);
     }
     .eq-canvas {
       position: absolute;
@@ -43,8 +50,8 @@
     }
     .disc-stage {
       position: relative;
-      width: 74%;
-      height: 74%;
+      width: calc(var(--disc-ratio, 0.84) * 100%);
+      height: calc(var(--disc-ratio, 0.84) * 100%);
       border-radius: 50%;
       background: var(--desk-island);
       border: 1px solid var(--desk-edge);
@@ -53,6 +60,14 @@
       justify-content: center;
       cursor: pointer;
       z-index: 2;
+    }
+    .player-info-col {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: clamp(4px, 1.4cqh, 10px);
+      width: 100%;
+      flex-shrink: 0;
     }
     .progress-svg {
       position: absolute;
@@ -169,8 +184,8 @@
     }
 
     .track-meta-box {
-      width: min(92%, clamp(210px, 78cqw, 460px));
-      padding: clamp(6px, 1.8cqh, 12px) clamp(10px, 3cqw, 20px);
+      width: min(96%, clamp(160px, 84cqw, 460px));
+      padding: clamp(5px, 1.6cqh, 12px) clamp(10px, 3cqw, 20px);
       border-radius: var(--desk-radius-island);
       text-align: center;
       display: flex;
@@ -249,6 +264,36 @@
       opacity: 0.9;
     }
 
+    @container (min-aspect-ratio: 1.45/1) {
+      .player-wrap {
+        flex-direction: row;
+        align-items: center;
+        justify-content: center;
+        gap: clamp(8px, 2.5cqw, 18px);
+      }
+      .disc-slot {
+        flex: 0 0 auto;
+        width: min(52cqw, 100cqh);
+        height: 100%;
+      }
+      .player-info-col {
+        flex: 1 1 0;
+        min-width: 0;
+        align-items: stretch;
+        justify-content: center;
+      }
+      .track-meta-box {
+        width: 100%;
+        text-align: left;
+      }
+      .track-sub {
+        justify-content: flex-start;
+      }
+      .player-dock {
+        align-self: flex-start;
+      }
+    }
+
     @media (prefers-reduced-motion: reduce) {
       .vinyl { animation: none; }
       .ring-fill, .ctrl-btn { transition: none; }
@@ -257,57 +302,61 @@
 </head>
 <body>
   <div id="player-wrap" class="player-wrap">
-    <div id="disc-viz-box" class="disc-viz-box" data-expanded="true">
-      <canvas id="eq-canvas" class="eq-canvas" aria-hidden="true"></canvas>
-      <div id="disc-stage" class="disc-stage" title="Клик по центру — пауза, по краю — перемотка, колёсико — громкость">
-        <svg class="progress-svg" viewBox="0 0 100 100" aria-hidden="true">
-          <circle class="ring-track" cx="50" cy="50" r="47"></circle>
-          <circle id="progress-ring" class="ring-fill" cx="50" cy="50" r="47" stroke-dasharray="295.3" stroke-dashoffset="295.3"></circle>
-        </svg>
+    <div class="disc-slot">
+      <div id="disc-viz-box" class="disc-viz-box" data-expanded="true">
+        <canvas id="eq-canvas" class="eq-canvas" aria-hidden="true"></canvas>
+        <div id="disc-stage" class="disc-stage" title="Клик по центру — пауза, по краю — перемотка, колёсико — громкость">
+          <svg class="progress-svg" viewBox="0 0 100 100" aria-hidden="true">
+            <circle class="ring-track" cx="50" cy="50" r="47"></circle>
+            <circle id="progress-ring" class="ring-fill" cx="50" cy="50" r="47" stroke-dasharray="295.3" stroke-dashoffset="295.3"></circle>
+          </svg>
 
-        <div id="vinyl-disc" class="vinyl" data-paused="true" data-spin="true">
-          <div class="vinyl-ring vinyl-ring--1"></div>
-          <div class="vinyl-ring vinyl-ring--2"></div>
-          <div class="vinyl-ring vinyl-ring--3"></div>
-          <div class="album-core">
-            <img id="album-cover" class="album-cover" alt="" hidden />
-            <div class="spindle"></div>
+          <div id="vinyl-disc" class="vinyl" data-paused="true" data-spin="true">
+            <div class="vinyl-ring vinyl-ring--1"></div>
+            <div class="vinyl-ring vinyl-ring--2"></div>
+            <div class="vinyl-ring vinyl-ring--3"></div>
+            <div class="album-core">
+              <img id="album-cover" class="album-cover" alt="" hidden />
+              <div class="spindle"></div>
+            </div>
           </div>
+
+          <div id="vol-toast" class="vol-toast" data-show="false">Громкость 50%</div>
         </div>
-
-        <div id="vol-toast" class="vol-toast" data-show="false">Громкость 50%</div>
       </div>
     </div>
 
-    <div id="track-meta-box" class="desk-island track-meta-box">
-      <div id="track-title" class="track-title">Нет активного трека</div>
-      <div class="track-sub">
-        <span id="track-artist" class="track-artist">Включи Spotify или любую музыку</span>
-        <span id="track-time" class="track-time">00:00 / 00:00</span>
+    <div class="player-info-col">
+      <div id="track-meta-box" class="desk-island track-meta-box">
+        <div id="track-title" class="track-title">Нет активного трека</div>
+        <div class="track-sub">
+          <span id="track-artist" class="track-artist">Включи Spotify или любую музыку</span>
+          <span id="track-time" class="track-time">00:00 / 00:00</span>
+        </div>
       </div>
-    </div>
 
-    <div id="player-dock" class="desk-island player-dock">
-      <button type="button" id="btn-prev" class="ctrl-btn" aria-label="Предыдущий трек">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-          <path d="M19 20L9 12l10-8v16zM5 19V5h2v14H5z"></path>
-        </svg>
-      </button>
-      <button type="button" id="btn-play" class="ctrl-btn ctrl-btn--primary" aria-label="Воспроизвести или поставить на паузу">
-        <svg id="icon-pause" width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" hidden>
-          <rect x="6" y="4" width="4" height="16"></rect>
-          <rect x="14" y="4" width="4" height="16"></rect>
-        </svg>
-        <svg id="icon-play" width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-          <polygon points="5 3 19 12 5 21 5 3"></polygon>
-        </svg>
-        <span id="play-label">Играть</span>
-      </button>
-      <button type="button" id="btn-next" class="ctrl-btn" aria-label="Следующий трек">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-          <path d="M5 4l10 8-10 8V4zm12 1h2v14h-2V5z"></path>
-        </svg>
-      </button>
+      <div id="player-dock" class="desk-island player-dock">
+        <button type="button" id="btn-prev" class="ctrl-btn" aria-label="Предыдущий трек">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M19 20L9 12l10-8v16zM5 19V5h2v14H5z"></path>
+          </svg>
+        </button>
+        <button type="button" id="btn-play" class="ctrl-btn ctrl-btn--primary" aria-label="Воспроизвести или поставить на паузу">
+          <svg id="icon-pause" width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" hidden>
+            <rect x="6" y="4" width="4" height="16"></rect>
+            <rect x="14" y="4" width="4" height="16"></rect>
+          </svg>
+          <svg id="icon-play" width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <polygon points="5 3 19 12 5 21 5 3"></polygon>
+          </svg>
+          <span id="play-label">Играть</span>
+        </button>
+        <button type="button" id="btn-next" class="ctrl-btn" aria-label="Следующий трек">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M5 4l10 8-10 8V4zm12 1h2v14h-2V5z"></path>
+          </svg>
+        </button>
+      </div>
     </div>
   </div>
 
@@ -362,6 +411,8 @@
     let audioActive = false;
     let rafId = null;
     let wavePhase = 0;
+    let currentDiscRatio = 0.84;
+    let resizeRegionTimer = null;
 
     function fmt(sec) {
       const s = Math.max(0, Math.floor(sec || 0));
@@ -491,7 +542,7 @@
       const cx = w * 0.5;
       const cy = h * 0.5;
       const boxRadius = Math.min(w, h) * 0.5;
-      const discRadius = boxRadius * 0.74;
+      const discRadius = boxRadius * currentDiscRatio;
       const sens = Math.max(0.4, Math.min(2.0, Number(cfg.eq_sensitivity || 100) / 100));
 
       const bassVal = Math.min(1.0, smoothBass * sens);
@@ -608,6 +659,10 @@
       const expanded = Boolean(cfg.cover_glow || cfg.eq_glow || cfg.eq_waves);
       discVizBox.dataset.expanded = expanded ? 'true' : 'false';
 
+      const discRatio = cfg.eq_waves ? 0.84 : ((cfg.eq_glow || cfg.cover_glow) ? 0.88 : 0.96);
+      currentDiscRatio = discRatio;
+      discVizBox.style.setProperty('--disc-ratio', String(discRatio));
+
       const spinOn = cfg.spin_enabled !== false;
       vinylDisc.setAttribute('data-spin', spinOn ? 'true' : 'false');
       const speedMap = { slow: '28s', normal: '16s', fast: '8s' };
@@ -690,6 +745,8 @@
 
     window.addEventListener('resize', () => {
       drawVizFrame(false);
+      clearTimeout(resizeRegionTimer);
+      resizeRegionTimer = setTimeout(() => DeskAPI.desktop.requestRegions(), 120);
     });
 
     // Перемотка по клику на внешнее кольцо и громкость колёсиком мыши
