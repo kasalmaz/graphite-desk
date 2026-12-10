@@ -449,6 +449,16 @@
 
     function refreshAccentRgb() {
       try {
+        const accentCss = getComputedStyle(document.documentElement).getPropertyValue('--desk-accent').trim();
+        const ctx = glowCanvas.getContext('2d');
+        ctx.clearRect(0, 0, 1, 1);
+        ctx.fillStyle = accentCss || '#e4e7ec';
+        ctx.fillRect(0, 0, 1, 1);
+        const d = ctx.getImageData(0, 0, 1, 1).data;
+        if (d[3] > 0) {
+          accentRgb = [d[0], d[1], d[2]];
+          return;
+        }
         const probe = document.createElement('span');
         probe.style.color = 'var(--desk-accent)';
         probe.style.display = 'none';
@@ -458,13 +468,6 @@
         const m = cs.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
         if (m) {
           accentRgb = [Number(m[1]), Number(m[2]), Number(m[3])];
-        } else {
-          // Если CSS вернул oklch(...), вычисляем через 1x1 canvas
-          const ctx = glowCanvas.getContext('2d');
-          ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--desk-accent').trim() || '#e4e7ec';
-          ctx.fillRect(0, 0, 1, 1);
-          const d = ctx.getImageData(0, 0, 1, 1).data;
-          if (d[3] > 0) accentRgb = [d[0], d[1], d[2]];
         }
       } catch (_) {}
     }
