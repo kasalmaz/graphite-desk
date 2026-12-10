@@ -143,6 +143,10 @@ pub struct WidgetPlacement {
     pub row: i32,
     #[serde(default = "default_size_m")]
     pub size: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub col_span: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub row_span: Option<i32>,
     #[serde(default = "default_settings_obj")]
     pub settings: Value,
 }
@@ -154,6 +158,8 @@ impl Default for WidgetPlacement {
             col: 0,
             row: 0,
             size: default_size_m(),
+            col_span: None,
+            row_span: None,
             settings: default_settings_obj(),
         }
     }
@@ -181,6 +187,10 @@ pub struct AppConfig {
     pub ui_scale: String,
     #[serde(default = "default_edge_padding")]
     pub edge_padding: i32,
+    #[serde(default = "default_grid_cols")]
+    pub grid_cols: i32,
+    #[serde(default = "default_grid_rows")]
+    pub grid_rows: i32,
     #[serde(default = "default_true")]
     pub hide_windows_icons: bool,
     #[serde(default = "default_true")]
@@ -210,6 +220,12 @@ fn default_ui_scale() -> String {
 fn default_edge_padding() -> i32 {
     22
 }
+fn default_grid_cols() -> i32 {
+    12
+}
+fn default_grid_rows() -> i32 {
+    8
+}
 
 impl Default for AppConfig {
     fn default() -> Self {
@@ -219,6 +235,8 @@ impl Default for AppConfig {
             accent_preset: default_accent_preset(),
             ui_scale: default_ui_scale(),
             edge_padding: default_edge_padding(),
+            grid_cols: default_grid_cols(),
+            grid_rows: default_grid_rows(),
             hide_windows_icons: true,
             pause_on_fullscreen: true,
             autostart: false,
@@ -249,6 +267,8 @@ impl AppConfig {
             self.ui_scale = default_ui_scale();
         }
         self.edge_padding = self.edge_padding.clamp(8, 64);
+        self.grid_cols = self.grid_cols.clamp(8, 24);
+        self.grid_rows = self.grid_rows.clamp(6, 16);
 
         if !matches!(self.dock.side.as_str(), "right" | "left") {
             self.dock.side = default_dock_side();
@@ -261,9 +281,11 @@ impl AppConfig {
         }
 
         for placement in self.widgets.values_mut() {
-            placement.col = placement.col.clamp(0, 11);
-            placement.row = placement.row.clamp(0, 7);
-            if !matches!(placement.size.as_str(), "s" | "m" | "l") {
+            placement.col = placement.col.clamp(0, self.grid_cols - 1);
+            placement.row = placement.row.clamp(0, self.grid_rows - 1);
+            placement.col_span = placement.col_span.map(|w| w.clamp(1, self.grid_cols));
+            placement.row_span = placement.row_span.map(|h| h.clamp(1, self.grid_rows));
+            if !matches!(placement.size.as_str(), "s" | "m" | "l" | "custom") {
                 placement.size = default_size_m();
             }
             if !placement.settings.is_object() {
@@ -304,7 +326,24 @@ mod tests {
     #[test]
     fn config_roundtrip_and_defaults() {
         let mut cfg = AppConfig::default();
+        assert_eq!(cfg.grid_cols, 12);
+        assert_eq!(cfg.grid_rows, 8);
+
         cfg.card_opacity = 40;
+        cfg.grid_cols = 40;
+        cfg.grid_rows = 2;
+        cfg.widgets.insert(
+            "clock".to_string(),
+            WidgetPlacement {
+                enabled: true,
+                col: 50,
+                row: 50,
+                size: "custom".to_string(),
+                col_span: Some(0),
+                row_span: Some(99),
+                settings: json!({}),
+            },
+        );
         cfg.sanitize();
 
         assert_eq!(cfg.desktop_mode, "cutout");
@@ -312,14 +351,28 @@ mod tests {
         assert_eq!(cfg.accent_preset, "monochrome");
         assert_eq!(cfg.ui_scale, "normal");
         assert_eq!(cfg.edge_padding, 22);
+        assert_eq!(cfg.grid_cols, 24);
+        assert_eq!(cfg.grid_rows, 6);
         assert!(cfg.hide_windows_icons);
         assert!(cfg.pause_on_fullscreen);
         assert_eq!(cfg.dock.categories.len(), 3);
         assert_eq!(cfg.dock.view_mode, "grid");
 
+        let w = cfg.widgets.get("clock").unwrap();
+        assert_eq!(w.size, "custom");
+        assert_eq!(w.col, 23);
+        assert_eq!(w.row, 5);
+        assert_eq!(w.col_span, Some(1));
+        assert_eq!(w.row_span, Some(6));
+
         let serialized = serde_json::to_string(&cfg).unwrap();
         let back: AppConfig = serde_json::from_str(&serialized).unwrap();
         assert_eq!(back.dock.categories[0].id, "games");
         assert_eq!(back.edge_padding, 22);
+        assert_eq!(back.grid_cols, 24);
+        assert_eq!(back.grid_rows, 6);
+        let back_w = back.widgets.get("clock").unwrap();
+        assert_eq!(back_w.col_span, Some(1));
+        assert_eq!(back_w.row_span, Some(6));
     }
 }

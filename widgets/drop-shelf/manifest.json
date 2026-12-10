@@ -8,6 +8,8 @@
   "default_col": 0,
   "default_row": 2,
   "default_size": "m",
+  "min_cols": 2,
+  "min_rows": 2,
   "sizes": {
     "s": [3, 2],
     "m": [4, 3],

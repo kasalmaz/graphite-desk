@@ -72,6 +72,10 @@ pub struct WidgetManifest {
     pub default_row: i32,
     #[serde(default = "default_size_m")]
     pub default_size: String,
+    #[serde(default = "default_min_cols")]
+    pub min_cols: i32,
+    #[serde(default = "default_min_rows")]
+    pub min_rows: i32,
     #[serde(default = "default_sizes_map")]
     pub sizes: HashMap<String, [i32; 2]>,
     #[serde(default)]
@@ -110,6 +114,12 @@ fn default_true() -> bool {
 }
 fn default_size_m() -> String {
     "m".to_string()
+}
+fn default_min_cols() -> i32 {
+    2
+}
+fn default_min_rows() -> i32 {
+    1
 }
 fn default_sizes_map() -> HashMap<String, [i32; 2]> {
     let mut m = HashMap::new();
