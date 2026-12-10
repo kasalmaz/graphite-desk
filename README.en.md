@@ -2,46 +2,48 @@
 
 [Русская версия](README.md)
 
-A native desktop overlay for Windows 10 and Windows 11 in a matte dark graphite style. It is written in Rust using the Win32 API and the built-in Windows WebView2 runtime. The app does not patch system files or inject into `explorer.exe`, and your standard desktop icons come back automatically when you exit.
+An interactive desktop overlay for Windows 10 and Windows 11 in a matte dark style. Built with Rust on top of the Win32 API and the system WebView2 runtime. It does not touch system files or inject into `explorer.exe`, and your standard desktop icons come back when you exit.
 
 <!-- Place a screenshot in docs/preview.png and uncomment the line below -->
 <!-- ![Graphite Desk](docs/preview.png) -->
 
 ## How it works
 
-On startup, `GraphiteDesk.exe` hides the native Windows desktop icon list (`SysListView32`) without deleting or moving any files in your `Desktop` folder. It creates a borderless host window pinned to the bottom Z-order (`HWND_BOTTOM`), so it stays out of `Alt+Tab` and never jumps over browsers or games.
+On launch, `GraphiteDesk.exe` hides the native Windows desktop icon view (`SysListView32`). Your actual shortcuts and files in the `Desktop` folder stay untouched. The app opens a borderless window pinned to the bottom Z-order (`HWND_BOTTOM`), so it stays out of `Alt+Tab` and does not cover browsers or games.
 
-In wallpaper cutout mode, the host masks the window to the exact shapes of active cards via `SetWindowRgn`. Empty space between widgets is not part of the window at all, so mouse selection and the native Windows context menu pass straight through to your wallpaper. When a maximized window or fullscreen game covers the monitor, the engine pauses animations and background polling.
+There are three background modes: wallpaper cutout, smoked glass, and solid matte graphite. In cutout mode, the host masks the window to the active widget shapes via `SetWindowRgn`. Empty space between cards has no window at all, so mouse selection and the regular Windows desktop menu pass straight through to your wallpaper. When a game or fullscreen window covers the screen, animations and background polling pause automatically.
 
-The Rust host uses around 10–15 MB of RAM, and the shared system WebView2 process tree adds roughly 100–160 MB depending on active widgets.
+The Rust host takes around 10–15 MB of RAM. The WebView2 process tree adds roughly 100–160 MB depending on how many widgets are enabled.
 
-## Built-in widgets
+## Grid and widgets
 
-All widgets live on a `12×8` grid where you can drag cards, switch sizes (`S / M / L`), or toggle them off:
+The default layout uses a `12×8` grid, and you can adjust its density anywhere from `8×6` to `24×16` (presets included: `10×6`, `12×8`, `16×10`, `20×12`). In edit mode, cards can be dragged to any cell and resized from their edges or corners, or switched between `S / M / L` presets in Settings.
 
-- Clock, weather, and focus timer — shows time, date, and current weather via Open-Meteo (no API key needed; city defaults to your system timezone or any custom city). Includes a built-in 15 / 25 / 50 minute focus timer.
-- File pocket (Drop Shelf) — a staging tray for temporary files, screenshots, and links. Dropped files are kept in `storage/shelf/`, and the `Ctrl+V` button puts them on the Windows clipboard as real `CF_HDROP` file objects so you can paste them straight into Telegram, Discord, or File Explorer.
-- Notes and clipboard — a task list, a plain scratchpad, and recent Windows clipboard text history with pinning.
-- Music player — a vinyl-style controller wired to Windows SMTC. Works with Spotify, browsers, and other media apps without accounts or tokens. Clicking the outer ring seeks the track, scrolling adjusts system volume, and middle-clicking toggles mute.
-- System pulse — laptop battery state, CPU and RAM usage, and free space on local drives.
-- Calendar and countdown — current month grid and a day counter to a chosen date (disabled by default; toggle it in Settings).
-- App dock — a slide-out launcher on the left or right edge that pulls real 64×64 shell icons from your Desktop shortcuts. You can sort shortcuts into custom folders by dragging them in Settings or via right-click.
+| Widget | What it does |
+| --- | --- |
+| Clock & weather (`clock`) | 24h or 12h clock with optional seconds, date, Open-Meteo weather without API keys, and a 15 / 25 / 50-minute focus timer with an end chime. |
+| File pocket (`drop-shelf`) | Temporary tray for files, screenshots, and links stored in `storage/shelf/` with two-way folder sync. Supports `Ctrl+C`, `Ctrl+X`, `Ctrl+V` (including clipboard screenshots) and `F2` rename. Copied items go onto the Windows clipboard as real `CF_HDROP` files you can paste into Telegram or Explorer. |
+| Music player (`spotify-vinyl`) | Vinyl controller hooked up to Windows SMTC (works with Spotify, browsers, and other players with no login). Click the outer ring to seek, scroll to change volume, middle-click to mute. Switches to a horizontal layout when stretched wide. Includes a two-layer WASAPI equalizer (reactive glow and outer wave rings), both toggleable. |
+| Notes & clipboard (`notes`) | Task list, scratchpad, and Windows clipboard text history (up to 25 entries) with pinning. |
+| System pulse (`system-pulse`) | Laptop battery status, CPU and RAM usage, and local drive space with high-load highlights. |
+| Calendar & countdown (`countdown`) | Current month grid and day counter to a target date (off by default, enable in Settings). |
+| App dock (`app-dock`) | Slide-out bar on the left or right edge pulling shell icons from your Desktop shortcuts. Lets you drag items into custom folders or hide entries you do not need. |
 
 ## Download and run
 
-Grab `GraphiteDesk-v1.0-win64.zip` from **Releases**, extract it anywhere, and run `GraphiteDesk.exe`. Administrator privileges are not required.
+Prebuilt binaries are in **Releases** (`GraphiteDesk-v1.0-win64.zip`). Extract the archive anywhere and run `GraphiteDesk.exe`. Administrator rights are not required.
 
-Requires Windows 10 (1903+) or Windows 11 x64 with Microsoft Edge WebView2 Runtime installed (preinstalled on Windows 11). Keep `WebView2Loader.dll` next to `GraphiteDesk.exe`.
+Requirements: Windows 10 (1903+) or Windows 11 x64 and Microsoft Edge WebView2 Runtime (already preinstalled on Windows 11). Keep `WebView2Loader.dll` in the same folder as `GraphiteDesk.exe`.
 
-Right-click any widget or use the tray icon to open Settings or layout editing. Changes apply immediately and are saved to `storage/config.json`.
+Right-click any widget or use the tray icon to open Settings or edit the layout. All changes apply right away and save to `storage/config.json`.
 
 ## Restoring the default desktop
 
-Exiting through the tray menu or Settings restores Windows desktop icons right away. Crash and panic hooks also restore icon visibility on unexpected termination. If anything still gets stuck, run `restore-icons.bat` (or `GraphiteDesk.exe --restore-icons`).
+Exiting through the tray menu or the quit button in Settings turns Windows desktop icons back on immediately. Panic hooks handle unexpected crashes, and `restore-icons.bat` (`GraphiteDesk.exe --restore-icons`) is included in the folder to force-close the app and bring your icons back if needed.
 
 ## Building from source
 
-Install Rust (`rustup`) with either the standard Windows `msvc` toolchain (Visual Studio Build Tools) or `x86_64-pc-windows-gnullvm` with `llvm-mingw`.
+Install Rust (`rustup`) along with either the Windows `msvc` toolchain (Visual Studio Build Tools) or `x86_64-pc-windows-gnullvm` with `llvm-mingw`.
 
 ```powershell
 git clone https://github.com/kasalmaz/graphite-desk.git
@@ -50,16 +52,16 @@ cargo test
 cargo build --release
 ```
 
-Copy the built executable as `GraphiteDesk.exe` into the repository root alongside `shell/` and `widgets/`. For `gnullvm` builds, also keep `WebView2Loader.dll` from the `webview2-com-sys` build directory next to the executable.
+Copy `graphite-desk.exe` from `target/.../release/` to the repository root as `GraphiteDesk.exe` next to `shell/` and `widgets/`. For `gnullvm` builds, also copy `WebView2Loader.dll` from the `webview2-com-sys` build output next to the executable.
 
-## Writing custom widgets
+## Custom widgets
 
-Each widget is a folder inside `widgets/` containing `manifest.json` and `index.html`. The host watches the folder and hot-reloads edits automatically. See [WIDGET_DEVELOPMENT.en.md](WIDGET_DEVELOPMENT.en.md) for the manifest schema, theme variables, and `window.DeskAPI` reference.
+Each widget lives in its own folder under `widgets/` with a `manifest.json` and `index.html`. The host checks that folder every two seconds and reloads edits without restarting the app. See [WIDGET_DEVELOPMENT.en.md](WIDGET_DEVELOPMENT.en.md) for the manifest schema, theme tokens, and `window.DeskAPI` methods.
 
 ## Current limitations
 
-Right now the overlay targets the primary monitor. Per-monitor layouts are planned for a later update.
+The overlay currently targets the primary monitor only. Multi-monitor layout support is not implemented yet.
 
 ## License
 
-Licensed under the [MIT License](LICENSE).
+Released under the [MIT License](LICENSE).
