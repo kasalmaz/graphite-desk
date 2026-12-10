@@ -176,6 +176,86 @@ fn default_settings_obj() -> Value {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ThemeConfig {
+    #[serde(default = "default_theme_preset")]
+    pub preset: String,
+    #[serde(default = "default_theme_tone")]
+    pub tone: String,
+    #[serde(default = "default_accent_hue")]
+    pub accent_hue: u16,
+    #[serde(default)]
+    pub accent_chroma: u8,
+    #[serde(default = "default_accent_lightness")]
+    pub accent_lightness: u8,
+    #[serde(default)]
+    pub surface_tint: u8,
+    #[serde(default = "default_border_strength")]
+    pub border_strength: u8,
+    #[serde(default)]
+    pub accent_borders: bool,
+}
+
+fn default_theme_preset() -> String {
+    "graphite".to_string()
+}
+fn default_theme_tone() -> String {
+    "dark".to_string()
+}
+fn default_accent_hue() -> u16 {
+    255
+}
+fn default_accent_lightness() -> u8 {
+    93
+}
+fn default_border_strength() -> u8 {
+    45
+}
+
+impl Default for ThemeConfig {
+    fn default() -> Self {
+        Self {
+            preset: default_theme_preset(),
+            tone: default_theme_tone(),
+            accent_hue: default_accent_hue(),
+            accent_chroma: 0,
+            accent_lightness: default_accent_lightness(),
+            surface_tint: 0,
+            border_strength: default_border_strength(),
+            accent_borders: false,
+        }
+    }
+}
+
+impl ThemeConfig {
+    pub fn sanitize(&mut self) {
+        if !matches!(
+            self.preset.as_str(),
+            "graphite" | "oled" | "light" | "steel" | "amber" | "moss" | "oxide" | "wallpaper" | "custom"
+        ) {
+            self.preset = default_theme_preset();
+        }
+        if !matches!(self.tone.as_str(), "dark" | "oled" | "light") {
+            self.tone = default_theme_tone();
+        }
+        self.accent_hue %= 360;
+        self.accent_chroma = self.accent_chroma.clamp(0, 100);
+        self.accent_lightness = self.accent_lightness.clamp(30, 96);
+        self.surface_tint = self.surface_tint.clamp(0, 100);
+        self.border_strength = self.border_strength.clamp(0, 100);
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SavedThemeProfile {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub theme: ThemeConfig,
+    #[serde(default = "default_card_opacity")]
+    pub card_opacity: u8,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppConfig {
     #[serde(default = "default_mode")]
     pub desktop_mode: String,
@@ -183,6 +263,10 @@ pub struct AppConfig {
     pub card_opacity: u8,
     #[serde(default = "default_accent_preset")]
     pub accent_preset: String,
+    #[serde(default)]
+    pub theme: ThemeConfig,
+    #[serde(default)]
+    pub saved_themes: Vec<SavedThemeProfile>,
     #[serde(default = "default_ui_scale")]
     pub ui_scale: String,
     #[serde(default = "default_edge_padding")]
@@ -233,6 +317,8 @@ impl Default for AppConfig {
             desktop_mode: default_mode(),
             card_opacity: default_card_opacity(),
             accent_preset: default_accent_preset(),
+            theme: ThemeConfig::default(),
+            saved_themes: Vec::new(),
             ui_scale: default_ui_scale(),
             edge_padding: default_edge_padding(),
             grid_cols: default_grid_cols(),
@@ -262,6 +348,18 @@ impl AppConfig {
         self.card_opacity = self.card_opacity.clamp(55, 100);
         if !matches!(self.accent_preset.as_str(), "monochrome" | "steel" | "warm" | "amber") {
             self.accent_preset = default_accent_preset();
+        }
+        self.theme.sanitize();
+        self.saved_themes.retain(|p| !p.id.trim().is_empty());
+        if self.saved_themes.len() > 24 {
+            self.saved_themes.truncate(24);
+        }
+        for profile in &mut self.saved_themes {
+            if profile.name.trim().is_empty() {
+                profile.name = "Профиль".to_string();
+            }
+            profile.card_opacity = profile.card_opacity.clamp(55, 100);
+            profile.theme.sanitize();
         }
         if !matches!(self.ui_scale.as_str(), "compact" | "normal" | "large") {
             self.ui_scale = default_ui_scale();
@@ -374,5 +472,65 @@ mod tests {
         let back_w = back.widgets.get("clock").unwrap();
         assert_eq!(back_w.col_span, Some(1));
         assert_eq!(back_w.row_span, Some(6));
+    }
+
+    #[test]
+    fn theme_config_defaults_and_profiles_sanitize() {
+        let mut cfg = AppConfig::default();
+        assert_eq!(cfg.theme.preset, "graphite");
+        assert_eq!(cfg.theme.tone, "dark");
+        assert_eq!(cfg.theme.accent_hue, 255);
+        assert_eq!(cfg.theme.accent_chroma, 0);
+        assert_eq!(cfg.theme.accent_lightness, 93);
+        assert_eq!(cfg.theme.surface_tint, 0);
+        assert_eq!(cfg.theme.border_strength, 45);
+        assert!(!cfg.theme.accent_borders);
+
+        cfg.theme.preset = "unknown".to_string();
+        cfg.theme.tone = "weird".to_string();
+        cfg.theme.accent_hue = 400;
+        cfg.theme.accent_chroma = 150;
+        cfg.theme.accent_lightness = 10;
+        cfg.theme.surface_tint = 120;
+        cfg.theme.border_strength = 200;
+        cfg.saved_themes.push(SavedThemeProfile {
+            id: "".to_string(),
+            name: "Invalid".to_string(),
+            theme: ThemeConfig::default(),
+            card_opacity: 90,
+        });
+        cfg.saved_themes.push(SavedThemeProfile {
+            id: "prof_1".to_string(),
+            name: "  ".to_string(),
+            theme: ThemeConfig {
+                preset: "custom".to_string(),
+                tone: "oled".to_string(),
+                accent_hue: 190,
+                accent_chroma: 60,
+                accent_lightness: 75,
+                surface_tint: 25,
+                border_strength: 50,
+                accent_borders: true,
+            },
+            card_opacity: 20,
+        });
+        cfg.sanitize();
+
+        assert_eq!(cfg.theme.preset, "graphite");
+        assert_eq!(cfg.theme.tone, "dark");
+        assert_eq!(cfg.theme.accent_hue, 40);
+        assert_eq!(cfg.theme.accent_chroma, 100);
+        assert_eq!(cfg.theme.accent_lightness, 30);
+        assert_eq!(cfg.theme.surface_tint, 100);
+        assert_eq!(cfg.theme.border_strength, 100);
+        assert_eq!(cfg.saved_themes.len(), 1);
+        assert_eq!(cfg.saved_themes[0].name, "Профиль");
+        assert_eq!(cfg.saved_themes[0].card_opacity, 55);
+        assert!(cfg.saved_themes[0].theme.accent_borders);
+
+        let serialized = serde_json::to_string(&cfg).unwrap();
+        let back: AppConfig = serde_json::from_str(&serialized).unwrap();
+        assert_eq!(back.saved_themes.len(), 1);
+        assert_eq!(back.saved_themes[0].theme.tone, "oled");
     }
 }
