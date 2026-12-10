@@ -50,7 +50,21 @@
       background: oklch(95% 0 0 / 0.09);
       pointer-events: none;
       z-index: 15;
+      display: flex;
+      align-items: flex-end;
+      justify-content: flex-end;
+      padding: 8px;
       transition: left 90ms var(--desk-ease), top 90ms var(--desk-ease), width 90ms var(--desk-ease), height 90ms var(--desk-ease);
+    }
+
+    .grid-drop-badge {
+      padding: 3px 8px;
+      border-radius: var(--desk-radius-pill);
+      background: oklch(12% 0.005 255 / 0.92);
+      border: 1px solid var(--desk-edge);
+      font-family: var(--desk-mono);
+      font-size: 11px;
+      color: var(--desk-accent);
     }
 
     .grid-drop-preview[hidden] {
@@ -68,6 +82,10 @@
       transition: none;
       z-index: 45;
       opacity: 0.92;
+    }
+
+    body.is-manipulating-widget .widget-frame {
+      pointer-events: none;
     }
 
     .widget-frame {
@@ -102,11 +120,20 @@
     }
 
     .edit-top-bar {
+      position: relative;
+      z-index: 37;
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 6px;
       pointer-events: auto;
+    }
+
+    .edit-title-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      min-width: 0;
     }
 
     .edit-name-tag {
@@ -120,6 +147,77 @@
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
+    }
+
+    .edit-size-pill {
+      padding: 2px 7px;
+      border-radius: var(--desk-radius-pill);
+      background: oklch(12% 0.005 255 / 0.92);
+      border: 1px solid var(--desk-edge);
+      font-family: var(--desk-mono);
+      font-size: 10px;
+      color: var(--desk-muted);
+      flex-shrink: 0;
+    }
+
+    .edit-size-pill[data-custom="true"] {
+      border-color: var(--desk-accent);
+      color: var(--desk-accent);
+    }
+
+    /* Ручки изменения размера по границам и углам */
+    .resize-handle {
+      position: absolute;
+      z-index: 34;
+      pointer-events: auto;
+    }
+    .resize-handle--n { top: -5px; left: 14px; right: 14px; height: 10px; cursor: ns-resize; }
+    .resize-handle--s { bottom: -5px; left: 14px; right: 14px; height: 10px; cursor: ns-resize; }
+    .resize-handle--e { right: -5px; top: 14px; bottom: 14px; width: 10px; cursor: ew-resize; }
+    .resize-handle--w { left: -5px; top: 14px; bottom: 14px; width: 10px; cursor: ew-resize; }
+    .resize-handle--nw { top: -6px; left: -6px; width: 16px; height: 16px; cursor: nwse-resize; z-index: 36; }
+    .resize-handle--ne { top: -6px; right: -6px; width: 16px; height: 16px; cursor: nesw-resize; z-index: 36; }
+    .resize-handle--sw { bottom: -6px; left: -6px; width: 16px; height: 16px; cursor: nesw-resize; z-index: 36; }
+    .resize-handle--se { bottom: -6px; right: -6px; width: 16px; height: 16px; cursor: nwse-resize; z-index: 36; }
+
+    .resize-handle::after {
+      content: "";
+      position: absolute;
+      opacity: 0;
+      background: var(--desk-accent);
+      border-radius: 2px;
+      transition: opacity var(--desk-dur-micro) var(--desk-ease);
+    }
+    .resize-handle:hover::after {
+      opacity: 0.78;
+    }
+    .resize-handle--n::after,
+    .resize-handle--s::after {
+      left: 22%;
+      right: 22%;
+      height: 2px;
+      top: 4px;
+    }
+    .resize-handle--e::after,
+    .resize-handle--w::after {
+      top: 22%;
+      bottom: 22%;
+      width: 2px;
+      left: 4px;
+    }
+    .resize-handle--se::before {
+      content: "";
+      position: absolute;
+      right: 4px;
+      bottom: 4px;
+      width: 8px;
+      height: 8px;
+      border-right: 2px solid oklch(92% 0.004 255 / 0.72);
+      border-bottom: 2px solid oklch(92% 0.004 255 / 0.72);
+      border-bottom-right-radius: 3px;
+    }
+    .resize-handle--se:hover::before {
+      border-color: var(--desk-accent);
     }
 
     .edit-controls {
@@ -865,7 +963,9 @@
   <!-- Модульная сетка виджетов -->
   <div id="desktop-stage" class="desktop-stage">
     <div id="grid-guide" class="grid-guide"></div>
-    <div id="grid-drop-preview" class="grid-drop-preview" hidden></div>
+    <div id="grid-drop-preview" class="grid-drop-preview" hidden>
+      <span id="grid-drop-badge" class="grid-drop-badge"></span>
+    </div>
     <div id="widgets-layer"></div>
   </div>
 
@@ -874,7 +974,13 @@
 
   <!-- Панель режима редактирования расположения -->
   <div id="edit-toolbar" class="edit-toolbar" hidden>
-    <span class="edit-toolbar-label">Перетащите виджеты по сетке</span>
+    <span class="edit-toolbar-label">Тяните виджет за центр или за края</span>
+    <div class="seg-group" aria-label="Плотность сетки">
+      <button type="button" class="seg-btn" data-grid-preset="10x6" aria-pressed="false">10×6</button>
+      <button type="button" class="seg-btn" data-grid-preset="12x8" aria-pressed="true">12×8</button>
+      <button type="button" class="seg-btn" data-grid-preset="16x10" aria-pressed="false">16×10</button>
+      <button type="button" class="seg-btn" data-grid-preset="20x12" aria-pressed="false">20×12</button>
+    </div>
     <button type="button" id="btn-edit-add" class="desk-btn">+ Добавить виджет</button>
     <button type="button" id="btn-edit-reset" class="desk-btn">Сбросить</button>
     <button type="button" id="btn-edit-done" class="desk-btn desk-btn--primary">Готово</button>
@@ -1027,6 +1133,42 @@
           </div>
         </div>
       </div>
+
+      <div class="studio-group">
+        <span class="studio-group-title">Сетка виджетов</span>
+        <div class="studio-row">
+          <div class="studio-row-label">
+            <span class="studio-row-title">Плотность сетки</span>
+            <span class="studio-row-desc">Чем больше клеток, тем точнее размеры и положение</span>
+          </div>
+          <div class="seg-group">
+            <button type="button" class="seg-btn" data-grid-preset="10x6" aria-pressed="false">10×6</button>
+            <button type="button" class="seg-btn" data-grid-preset="12x8" aria-pressed="true">12×8</button>
+            <button type="button" class="seg-btn" data-grid-preset="16x10" aria-pressed="false">16×10</button>
+            <button type="button" class="seg-btn" data-grid-preset="20x12" aria-pressed="false">20×12</button>
+          </div>
+        </div>
+
+        <div class="studio-row">
+          <div class="studio-row-label">
+            <span class="studio-row-title">Колонки сетки</span>
+          </div>
+          <div class="slider-wrap">
+            <input id="cfg-grid-cols" class="desk-range" type="range" min="8" max="24" step="1" />
+            <span id="cfg-grid-cols-val" class="desk-note">12 кол.</span>
+          </div>
+        </div>
+
+        <div class="studio-row">
+          <div class="studio-row-label">
+            <span class="studio-row-title">Строки сетки</span>
+          </div>
+          <div class="slider-wrap">
+            <input id="cfg-grid-rows" class="desk-range" type="range" min="6" max="16" step="1" />
+            <span id="cfg-grid-rows-val" class="desk-note">8 стр.</span>
+          </div>
+        </div>
+      </div>
     </div>
 
     <!-- Вкладка 2: Виджеты -->
@@ -1137,13 +1279,10 @@
 
   <script src="/shell/sdk.js"></script>
   <script>
-    const GRID_COLS = 12;
-    const GRID_ROWS = 8;
-    const GRID_GAP = 12;
-
     const desktopStage = document.getElementById('desktop-stage');
     const gridGuide = document.getElementById('grid-guide');
     const dropPreview = document.getElementById('grid-drop-preview');
+    const dropBadge = document.getElementById('grid-drop-badge');
     const widgetsLayer = document.getElementById('widgets-layer');
     const dockZone = document.getElementById('dock-zone');
     const ctxMenu = document.getElementById('ctx-menu');
@@ -1156,6 +1295,10 @@
     let allWidgets = [];
     let desktopItems = [];
     let activeLayout = new Map();
+    let gridCols = 12;
+    let gridRows = 8;
+    let gridGap = 12;
+    let builtGuideKey = '';
     let stageBounds = { left: 24, top: 24, width: 1700, height: 980, cellW: 130, cellH: 110 };
     let editMode = false;
     let lastRegionKey = '';
@@ -1163,28 +1306,79 @@
     let isLocalConfigUpdate = false;
     let draggingState = null;
 
-    // Строим ячейки-подсказки для режима редактирования
-    for (let i = 0; i < GRID_COLS * GRID_ROWS; i++) {
-      const cell = document.createElement('div');
-      cell.className = 'grid-cell-guide';
-      gridGuide.appendChild(cell);
+    function syncGridMetricsFromConfig() {
+      gridCols = Math.max(8, Math.min(24, Math.round(Number(currentConfig?.grid_cols ?? 12))));
+      gridRows = Math.max(6, Math.min(16, Math.round(Number(currentConfig?.grid_rows ?? 8))));
+      gridGap = (gridCols >= 18 || gridRows >= 12) ? 8 : 12;
     }
 
-    function getSizeSpan(manifest, sizeKey) {
-      const map = manifest.sizes || {};
-      if (Array.isArray(map[sizeKey]) && map[sizeKey].length === 2) {
+    function rebuildGridGuide() {
+      const key = `${gridCols}x${gridRows}x${gridGap}`;
+      if (key === builtGuideKey) return;
+      builtGuideKey = key;
+      gridGuide.style.gridTemplateColumns = `repeat(${gridCols}, minmax(0, 1fr))`;
+      gridGuide.style.gridTemplateRows = `repeat(${gridRows}, minmax(0, 1fr))`;
+      gridGuide.style.gap = `${gridGap}px`;
+      gridGuide.innerHTML = '';
+      const total = gridCols * gridRows;
+      for (let i = 0; i < total; i++) {
+        const cell = document.createElement('div');
+        cell.className = 'grid-cell-guide';
+        gridGuide.appendChild(cell);
+      }
+    }
+
+    rebuildGridGuide();
+
+    function getMinSpan(manifest, targetCols = gridCols, targetRows = gridRows) {
+      return {
+        minW: Math.max(1, Math.min(targetCols, Number(manifest?.min_cols) || 2)),
+        minH: Math.max(1, Math.min(targetRows, Number(manifest?.min_rows) || 1))
+      };
+    }
+
+    function getSizeSpanForGrid(manifest, sizeKey, cfg, cols, rows) {
+      const { minW, minH } = getMinSpan(manifest, cols, rows);
+      const customW = Number(cfg?.col_span);
+      const customH = Number(cfg?.row_span);
+      if (Number.isFinite(customW) && customW > 0 && Number.isFinite(customH) && customH > 0) {
         return {
-          w: Math.max(2, Math.min(GRID_COLS, Number(map[sizeKey][0]) || 3)),
-          h: Math.max(1, Math.min(GRID_ROWS, Number(map[sizeKey][1]) || 2))
+          w: Math.max(minW, Math.min(cols, Math.round(customW))),
+          h: Math.max(minH, Math.min(rows, Math.round(customH))),
+          isCustom: true
         };
       }
-      if (sizeKey === 's') return { w: 3, h: 2 };
-      if (sizeKey === 'l') return { w: 5, h: 5 };
-      return { w: 4, h: 2 };
+
+      const map = manifest?.sizes || {};
+      let baseW = 4;
+      let baseH = 2;
+      if (Array.isArray(map[sizeKey]) && map[sizeKey].length === 2) {
+        baseW = Number(map[sizeKey][0]) || 3;
+        baseH = Number(map[sizeKey][1]) || 2;
+      } else if (sizeKey === 's') {
+        baseW = 3;
+        baseH = 2;
+      } else if (sizeKey === 'l') {
+        baseW = 5;
+        baseH = 5;
+      }
+
+      return {
+        w: Math.max(minW, Math.min(cols, Math.round((baseW * cols) / 12))),
+        h: Math.max(minH, Math.min(rows, Math.round((baseH * rows) / 8))),
+        isCustom: false
+      };
+    }
+
+    function getSizeSpan(manifest, sizeKey, cfg = null) {
+      return getSizeSpanForGrid(manifest, sizeKey, cfg, gridCols, gridRows);
     }
 
     function computeStageGeometry() {
       if (!currentConfig) return;
+      syncGridMetricsFromConfig();
+      rebuildGridGuide();
+
       const pad = Math.max(8, Math.min(64, Number(currentConfig.edge_padding ?? 22)));
       const g = currentGeom || {};
       const dockSide = currentConfig.dock?.side || 'right';
@@ -1200,8 +1394,8 @@
       const stageWidth = Math.max(600, window.innerWidth - stageLeft - stageRight);
       const stageHeight = Math.max(400, window.innerHeight - top - bottom);
 
-      const cellW = (stageWidth - GRID_GAP * (GRID_COLS - 1)) / GRID_COLS;
-      const cellH = (stageHeight - GRID_GAP * (GRID_ROWS - 1)) / GRID_ROWS;
+      const cellW = (stageWidth - gridGap * (gridCols - 1)) / gridCols;
+      const cellH = (stageHeight - gridGap * (gridRows - 1)) / gridRows;
 
       stageBounds = { left: stageLeft, top, width: stageWidth, height: stageHeight, cellW, cellH };
 
@@ -1225,7 +1419,7 @@
       const diagEl = document.getElementById('settings-diag');
       if (diagEl) {
         const pct = Math.round((g.scale_factor || 1) * 100);
-        diagEl.textContent = `Экран: ${g.mon_w}×${g.mon_h} · DPI ${pct}% · Отступ таскбара: ${g.inset_bottom}px`;
+        diagEl.textContent = `Экран: ${g.mon_w}×${g.mon_h} · DPI ${pct}% · Сетка ${gridCols}×${gridRows} · Таскбар ${g.inset_bottom}px`;
       }
 
       positionWidgetBoxes();
@@ -1234,15 +1428,15 @@
     function cellRectPx(col, row, w, h) {
       const { cellW, cellH } = stageBounds;
       return {
-        left: Math.round(col * (cellW + GRID_GAP)),
-        top: Math.round(row * (cellH + GRID_GAP)),
-        width: Math.round(w * cellW + (w - 1) * GRID_GAP),
-        height: Math.round(h * cellH + (h - 1) * GRID_GAP)
+        left: Math.round(col * (cellW + gridGap)),
+        top: Math.round(row * (cellH + gridGap)),
+        width: Math.round(w * cellW + (w - 1) * gridGap),
+        height: Math.round(h * cellH + (h - 1) * gridGap)
       };
     }
 
     function canPlace(grid, col, row, w, h) {
-      if (col < 0 || row < 0 || col + w > GRID_COLS || row + h > GRID_ROWS) return false;
+      if (col < 0 || row < 0 || col + w > gridCols || row + h > gridRows) return false;
       for (let r = row; r < row + h; r++) {
         for (let c = col; c < col + w; c++) {
           if (grid[r][c]) return false;
@@ -1252,8 +1446,8 @@
     }
 
     function markOccupied(grid, col, row, w, h) {
-      for (let r = row; r < Math.min(GRID_ROWS, row + h); r++) {
-        for (let c = col; c < Math.min(GRID_COLS, col + w); c++) {
+      for (let r = row; r < Math.min(gridRows, row + h); r++) {
+        for (let c = col; c < Math.min(gridCols, col + w); c++) {
           grid[r][c] = true;
         }
       }
@@ -1263,14 +1457,14 @@
       if (canPlace(grid, prefCol, prefRow, w, h)) {
         return { col: prefCol, row: prefRow };
       }
-      for (let c = 0; c <= GRID_COLS - w; c++) {
-        for (let r = 0; r <= GRID_ROWS - h; r++) {
+      for (let c = 0; c <= gridCols - w; c++) {
+        for (let r = 0; r <= gridRows - h; r++) {
           if (canPlace(grid, c, r, w, h)) return { col: c, row: r };
         }
       }
       return {
-        col: Math.max(0, Math.min(GRID_COLS - w, prefCol)),
-        row: Math.max(0, Math.min(GRID_ROWS - h, prefRow))
+        col: Math.max(0, Math.min(gridCols - w, prefCol)),
+        row: Math.max(0, Math.min(gridRows - h, prefRow))
       };
     }
 
@@ -1279,8 +1473,8 @@
       if (!currentConfig.widgets[w.id]) {
         currentConfig.widgets[w.id] = {
           enabled: w.default_enabled !== false,
-          col: Number(w.default_col ?? 0),
-          row: Number(w.default_row ?? 0),
+          col: Math.round((Number(w.default_col ?? 0) * gridCols) / 12),
+          row: Math.round((Number(w.default_row ?? 0) * gridRows) / 8),
           size: w.default_size || 'm',
           settings: {}
         };
@@ -1297,10 +1491,59 @@
       return entry;
     }
 
+    function changeGridDimensions(newCols, newRows) {
+      if (!currentConfig) return;
+      syncGridMetricsFromConfig();
+      const oldCols = gridCols;
+      const oldRows = gridRows;
+      const targetCols = Math.max(8, Math.min(24, Math.round(Number(newCols) || oldCols)));
+      const targetRows = Math.max(6, Math.min(16, Math.round(Number(newRows) || oldRows)));
+      if (targetCols === oldCols && targetRows === oldRows) return;
+
+      allWidgets
+        .filter((w) => w.slot !== 'dock')
+        .forEach((w) => {
+          const cfg = ensureWidgetConfigEntry(w);
+          const layoutItem = activeLayout.get(w.id);
+          const curCol = Number(layoutItem?.col ?? cfg.col ?? 0);
+          const curRow = Number(layoutItem?.row ?? cfg.row ?? 0);
+          const { minW, minH } = getMinSpan(w, targetCols, targetRows);
+
+          let nextSpanW;
+          let nextSpanH;
+          if ((cfg.col_span > 0 && cfg.row_span > 0) || cfg.size === 'custom') {
+            const oldW = Number(layoutItem?.w ?? cfg.col_span ?? 4);
+            const oldH = Number(layoutItem?.h ?? cfg.row_span ?? 2);
+            nextSpanW = Math.max(minW, Math.min(targetCols, Math.round((oldW * targetCols) / oldCols)));
+            nextSpanH = Math.max(minH, Math.min(targetRows, Math.round((oldH * targetRows) / oldRows)));
+            cfg.col_span = nextSpanW;
+            cfg.row_span = nextSpanH;
+            cfg.size = 'custom';
+          } else {
+            const est = getSizeSpanForGrid(w, cfg.size || w.default_size || 'm', null, targetCols, targetRows);
+            nextSpanW = est.w;
+            nextSpanH = est.h;
+          }
+
+          cfg.col = Math.max(0, Math.min(targetCols - nextSpanW, Math.round((curCol * targetCols) / oldCols)));
+          cfg.row = Math.max(0, Math.min(targetRows - nextSpanH, Math.round((curRow * targetRows) / oldRows)));
+        });
+
+      currentConfig.grid_cols = targetCols;
+      currentConfig.grid_rows = targetRows;
+      computeStageGeometry();
+      renderGridWidgets();
+      syncStudioControls();
+      if (!settingsDrawer.hidden) renderWidgetsStudioTab();
+      syncWindowRegions(true);
+      persistConfigSoon();
+    }
+
     function resolveGridLayout(priorityWidgetId = null) {
       activeLayout.clear();
       if (!currentConfig) return;
-      const grid = Array.from({ length: GRID_ROWS }, () => Array(GRID_COLS).fill(false));
+      syncGridMetricsFromConfig();
+      const grid = Array.from({ length: gridRows }, () => Array(gridCols).fill(false));
       const gridWidgets = allWidgets.filter((w) => w.slot !== 'dock');
       if (priorityWidgetId) {
         gridWidgets.sort((a, b) => (a.id === priorityWidgetId ? -1 : b.id === priorityWidgetId ? 1 : 0));
@@ -1310,15 +1553,19 @@
         const cfg = ensureWidgetConfigEntry(w);
         if (!cfg.enabled) return;
         const sizeKey = cfg.size || w.default_size || 'm';
-        const { w: spanW, h: spanH } = getSizeSpan(w, sizeKey);
-        const targetCol = Math.max(0, Math.min(GRID_COLS - spanW, Number(cfg.col ?? 0)));
-        const targetRow = Math.max(0, Math.min(GRID_ROWS - spanH, Number(cfg.row ?? 0)));
+        const { w: spanW, h: spanH, isCustom } = getSizeSpan(w, sizeKey, cfg);
+        const targetCol = Math.max(0, Math.min(gridCols - spanW, Number(cfg.col ?? 0)));
+        const targetRow = Math.max(0, Math.min(gridRows - spanH, Number(cfg.row ?? 0)));
         const spot = findFreeSpot(grid, spanW, spanH, targetCol, targetRow);
         markOccupied(grid, spot.col, spot.row, spanW, spanH);
         cfg.col = spot.col;
         cfg.row = spot.row;
-        cfg.size = sizeKey;
-        activeLayout.set(w.id, { col: spot.col, row: spot.row, w: spanW, h: spanH, size: sizeKey, manifest: w });
+        cfg.size = isCustom ? 'custom' : (['s', 'm', 'l'].includes(sizeKey) ? sizeKey : 'm');
+        if (isCustom) {
+          cfg.col_span = spanW;
+          cfg.row_span = spanH;
+        }
+        activeLayout.set(w.id, { col: spot.col, row: spot.row, w: spanW, h: spanH, size: cfg.size, isCustom, manifest: w });
       });
     }
 
@@ -1475,11 +1722,11 @@
           overlay.className = 'widget-edit-overlay';
           overlay.innerHTML = `
             <div class="edit-top-bar">
-              <span class="edit-name-tag"></span>
+              <div class="edit-title-group">
+                <span class="edit-name-tag"></span>
+                <span class="edit-size-pill"></span>
+              </div>
               <div class="edit-controls">
-                <button type="button" class="edit-ctrl-btn" data-sz="s">S</button>
-                <button type="button" class="edit-ctrl-btn" data-sz="m">M</button>
-                <button type="button" class="edit-ctrl-btn" data-sz="l">L</button>
                 <button type="button" class="edit-ctrl-btn" data-wcfg="1" title="Настроить" aria-label="Настроить">
                   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <circle cx="12" cy="12" r="3"></circle>
@@ -1489,23 +1736,27 @@
                 <button type="button" class="edit-ctrl-btn" data-whide="1" title="Убрать со стола">×</button>
               </div>
             </div>
+            <div class="resize-handle resize-handle--n" data-resize-dir="n"></div>
+            <div class="resize-handle resize-handle--s" data-resize-dir="s"></div>
+            <div class="resize-handle resize-handle--e" data-resize-dir="e"></div>
+            <div class="resize-handle resize-handle--w" data-resize-dir="w"></div>
+            <div class="resize-handle resize-handle--nw" data-resize-dir="nw"></div>
+            <div class="resize-handle resize-handle--ne" data-resize-dir="ne"></div>
+            <div class="resize-handle resize-handle--sw" data-resize-dir="sw"></div>
+            <div class="resize-handle resize-handle--se" data-resize-dir="se"></div>
           `;
           overlay.querySelector('.edit-name-tag').textContent = w.name;
 
           overlay.addEventListener('pointerdown', (e) => {
             if (e.target.closest('button')) return;
+            const handle = e.target.closest('[data-resize-dir]');
+            if (handle) {
+              e.preventDefault();
+              startWidgetResize(wid, box, handle.dataset.resizeDir, e);
+              return;
+            }
             e.preventDefault();
             startWidgetDrag(wid, box, e);
-          });
-
-          overlay.querySelectorAll('[data-sz]').forEach((btn) => {
-            btn.addEventListener('click', () => {
-              const liveCfg = ensureWidgetConfigEntry(w);
-              liveCfg.size = btn.dataset.sz;
-              renderGridWidgets(wid);
-              renderWidgetsStudioTab();
-              persistConfigSoon();
-            });
           });
 
           overlay.querySelector('[data-wcfg]').addEventListener('click', () => {
@@ -1526,10 +1777,11 @@
           widgetsLayer.appendChild(box);
         }
 
-        // Обновляем активную кнопку размера
-        box.querySelectorAll('[data-sz]').forEach((b) => {
-          b.setAttribute('aria-pressed', b.dataset.sz === item.size ? 'true' : 'false');
-        });
+        const sizePill = box.querySelector('.edit-size-pill');
+        if (sizePill) {
+          sizePill.textContent = `${item.w}×${item.h}`;
+          sizePill.setAttribute('data-custom', item.isCustom ? 'true' : 'false');
+        }
       });
 
       positionWidgetBoxes();
@@ -1545,8 +1797,10 @@
       const offsetY = startEvent.clientY - boxRect.top;
 
       draggingState = { widgetId: wid, box, offsetX, offsetY, targetCol: item.col, targetRow: item.row };
-      box.classList.add('widget-edit-dragging', 'widget-box--dragging');
+      document.body.classList.add('is-manipulating-widget');
+      box.classList.add('widget-box--dragging');
       dropPreview.hidden = false;
+      dropBadge.textContent = `${item.w} × ${item.h}`;
 
       const updateDrop = (clientX, clientY) => {
         const localLeft = clientX - stageBounds.left - offsetX;
@@ -1554,10 +1808,10 @@
         box.style.left = `${Math.round(localLeft)}px`;
         box.style.top = `${Math.round(localTop)}px`;
 
-        const stepX = stageBounds.cellW + GRID_GAP;
-        const stepY = stageBounds.cellH + GRID_GAP;
-        const col = Math.max(0, Math.min(GRID_COLS - item.w, Math.round(localLeft / stepX)));
-        const row = Math.max(0, Math.min(GRID_ROWS - item.h, Math.round(localTop / stepY)));
+        const stepX = stageBounds.cellW + gridGap;
+        const stepY = stageBounds.cellH + gridGap;
+        const col = Math.max(0, Math.min(gridCols - item.w, Math.round(localLeft / stepX)));
+        const row = Math.max(0, Math.min(gridRows - item.h, Math.round(localTop / stepY)));
         draggingState.targetCol = col;
         draggingState.targetRow = row;
 
@@ -1574,6 +1828,8 @@
       const onUp = () => {
         window.removeEventListener('pointermove', onMove);
         window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onUp);
+        document.body.classList.remove('is-manipulating-widget');
         box.classList.remove('widget-box--dragging');
         dropPreview.hidden = true;
 
@@ -1588,6 +1844,126 @@
 
       window.addEventListener('pointermove', onMove);
       window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onUp);
+    }
+
+    function startWidgetResize(wid, box, dir, startEvent) {
+      const item = activeLayout.get(wid);
+      if (!item) return;
+
+      const { minW, minH } = getMinSpan(item.manifest);
+      const origCol = item.col;
+      const origRow = item.row;
+      const origW = item.w;
+      const origH = item.h;
+      const origRight = origCol + origW;
+      const origBottom = origRow + origH;
+      const origPx = cellRectPx(origCol, origRow, origW, origH);
+      const minPxW = minW * stageBounds.cellW + (minW - 1) * gridGap;
+      const minPxH = minH * stageBounds.cellH + (minH - 1) * gridGap;
+      const startX = startEvent.clientX;
+      const startY = startEvent.clientY;
+
+      draggingState = {
+        widgetId: wid,
+        box,
+        targetCol: origCol,
+        targetRow: origRow,
+        targetW: origW,
+        targetH: origH
+      };
+      document.body.classList.add('is-manipulating-widget');
+      box.classList.add('widget-box--dragging');
+      dropPreview.hidden = false;
+
+      const updateResize = (clientX, clientY) => {
+        const dx = clientX - startX;
+        const dy = clientY - startY;
+        const stepX = stageBounds.cellW + gridGap;
+        const stepY = stageBounds.cellH + gridGap;
+        const deltaCols = Math.round(dx / stepX);
+        const deltaRows = Math.round(dy / stepY);
+
+        let col = origCol;
+        let row = origRow;
+        let w = origW;
+        let h = origH;
+
+        let visL = origPx.left;
+        let visT = origPx.top;
+        let visW = origPx.width;
+        let visH = origPx.height;
+
+        if (dir.includes('e')) {
+          w = Math.max(minW, Math.min(gridCols - origCol, origW + deltaCols));
+          visW = Math.max(minPxW, Math.min(stageBounds.width - origPx.left, origPx.width + dx));
+        }
+        if (dir.includes('w')) {
+          col = Math.max(0, Math.min(origRight - minW, origCol + deltaCols));
+          w = origRight - col;
+          const rightEdge = origPx.left + origPx.width;
+          visL = Math.max(0, Math.min(rightEdge - minPxW, origPx.left + dx));
+          visW = rightEdge - visL;
+        }
+        if (dir.includes('s')) {
+          h = Math.max(minH, Math.min(gridRows - origRow, origH + deltaRows));
+          visH = Math.max(minPxH, Math.min(stageBounds.height - origPx.top, origPx.height + dy));
+        }
+        if (dir.includes('n')) {
+          row = Math.max(0, Math.min(origBottom - minH, origRow + deltaRows));
+          h = origBottom - row;
+          const bottomEdge = origPx.top + origPx.height;
+          visT = Math.max(0, Math.min(bottomEdge - minPxH, origPx.top + dy));
+          visH = bottomEdge - visT;
+        }
+
+        draggingState.targetCol = col;
+        draggingState.targetRow = row;
+        draggingState.targetW = w;
+        draggingState.targetH = h;
+
+        box.style.left = `${Math.round(visL)}px`;
+        box.style.top = `${Math.round(visT)}px`;
+        box.style.width = `${Math.round(visW)}px`;
+        box.style.height = `${Math.round(visH)}px`;
+
+        const snapPx = cellRectPx(col, row, w, h);
+        dropPreview.style.left = `${snapPx.left}px`;
+        dropPreview.style.top = `${snapPx.top}px`;
+        dropPreview.style.width = `${snapPx.width}px`;
+        dropPreview.style.height = `${snapPx.height}px`;
+        dropBadge.textContent = `${w} × ${h}`;
+      };
+
+      updateResize(startX, startY);
+
+      const onMove = (ev) => updateResize(ev.clientX, ev.clientY);
+      const onUp = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onUp);
+        document.body.classList.remove('is-manipulating-widget');
+        box.classList.remove('widget-box--dragging');
+        dropPreview.hidden = true;
+
+        const { targetCol, targetRow, targetW, targetH } = draggingState;
+        draggingState = null;
+
+        const entry = currentConfig.widgets[wid];
+        entry.col = targetCol;
+        entry.row = targetRow;
+        entry.col_span = targetW;
+        entry.row_span = targetH;
+        entry.size = 'custom';
+
+        renderGridWidgets(wid);
+        renderWidgetsStudioTab();
+        persistConfigSoon();
+      };
+
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onUp);
     }
 
     function renderDockWidget() {
@@ -1697,12 +2073,13 @@
     });
 
     document.getElementById('btn-edit-reset').addEventListener('click', () => {
+      syncGridMetricsFromConfig();
       allWidgets.forEach((w) => {
         if (w.slot === 'dock') return;
         currentConfig.widgets[w.id] = {
           enabled: w.default_enabled !== false,
-          col: Number(w.default_col ?? 0),
-          row: Number(w.default_row ?? 0),
+          col: Math.round((Number(w.default_col ?? 0) * gridCols) / 12),
+          row: Math.round((Number(w.default_row ?? 0) * gridRows) / 8),
           size: w.default_size || 'm',
           settings: currentConfig.widgets[w.id]?.settings || {}
         };
@@ -1763,6 +2140,16 @@
         b.setAttribute('aria-pressed', b.dataset.cfgScale === (currentConfig.ui_scale || 'normal') ? 'true' : 'false');
       });
 
+      syncGridMetricsFromConfig();
+      const curPreset = `${gridCols}x${gridRows}`;
+      document.querySelectorAll('[data-grid-preset]').forEach((b) => {
+        b.setAttribute('aria-pressed', b.dataset.gridPreset === curPreset ? 'true' : 'false');
+      });
+      document.getElementById('cfg-grid-cols').value = gridCols;
+      document.getElementById('cfg-grid-cols-val').textContent = `${gridCols} кол.`;
+      document.getElementById('cfg-grid-rows').value = gridRows;
+      document.getElementById('cfg-grid-rows-val').textContent = `${gridRows} стр.`;
+
       document.querySelectorAll('[data-dock-side]').forEach((b) => {
         b.setAttribute('aria-pressed', b.dataset.dockSide === (currentConfig.dock?.side || 'right') ? 'true' : 'false');
       });
@@ -1793,6 +2180,7 @@
           card.className = 'w-card' + (focusWidgetId === w.id ? ' w-card--focus' : '');
           card.dataset.wcard = w.id;
 
+          const span = getSizeSpan(w, cfg.size || w.default_size || 'm', cfg);
           const head = document.createElement('div');
           head.className = 'w-card-head';
           head.innerHTML = `
@@ -1801,6 +2189,7 @@
               <div class="w-card-desc"></div>
             </div>
             <div class="w-card-actions">
+              <span class="edit-size-pill" data-wspan="1"></span>
               <div class="seg-group">
                 <button type="button" class="seg-btn" data-wsz="s">S</button>
                 <button type="button" class="seg-btn" data-wsz="m">M</button>
@@ -1811,6 +2200,9 @@
           `;
           head.querySelector('.w-card-name').textContent = w.name;
           head.querySelector('.w-card-desc').textContent = w.description || 'Пользовательский виджет';
+          const spanChip = head.querySelector('[data-wspan]');
+          spanChip.textContent = `${span.w}×${span.h}`;
+          spanChip.setAttribute('data-custom', span.isCustom ? 'true' : 'false');
 
           const sw = head.querySelector('.switch-inp');
           sw.checked = Boolean(cfg.enabled);
@@ -1822,10 +2214,15 @@
           });
 
           head.querySelectorAll('[data-wsz]').forEach((btn) => {
-            btn.setAttribute('aria-pressed', cfg.size === btn.dataset.wsz ? 'true' : 'false');
+            btn.setAttribute('aria-pressed', (!span.isCustom && cfg.size === btn.dataset.wsz) ? 'true' : 'false');
             btn.addEventListener('click', () => {
               const liveCfg = ensureWidgetConfigEntry(w);
+              delete liveCfg.col_span;
+              delete liveCfg.row_span;
               liveCfg.size = btn.dataset.wsz;
+              const nextSpan = getSizeSpan(w, liveCfg.size, liveCfg);
+              spanChip.textContent = `${nextSpan.w}×${nextSpan.h}`;
+              spanChip.setAttribute('data-custom', 'false');
               head.querySelectorAll('[data-wsz]').forEach((b) => {
                 b.setAttribute('aria-pressed', b === btn ? 'true' : 'false');
               });
@@ -2150,6 +2547,23 @@
       });
     });
 
+    document.querySelectorAll('[data-grid-preset]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const [c, r] = btn.dataset.gridPreset.split('x').map(Number);
+        changeGridDimensions(c, r);
+      });
+    });
+
+    document.getElementById('cfg-grid-cols').addEventListener('input', (e) => {
+      const nextCols = Number(e.target.value);
+      changeGridDimensions(nextCols, gridRows);
+    });
+
+    document.getElementById('cfg-grid-rows').addEventListener('input', (e) => {
+      const nextRows = Number(e.target.value);
+      changeGridDimensions(gridCols, nextRows);
+    });
+
     // Обработчики Вкладки 2: Виджеты
     document.getElementById('btn-open-edit-from-studio').addEventListener('click', () => {
       closeSettingsStudio();
@@ -2226,6 +2640,7 @@
         computeStageGeometry();
         renderGridWidgets();
         syncStudioControls();
+        if (!settingsDrawer.hidden) renderWidgetsStudioTab();
         syncWindowRegions(true);
       }
     });
