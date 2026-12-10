@@ -1374,16 +1374,22 @@
 
         if (wid === 'spotify-vinyl' && frame?.contentDocument) {
           const doc = frame.contentDocument;
+          const discViz = doc.getElementById('disc-viz-box');
           const disc = doc.getElementById('disc-stage');
           const meta = doc.getElementById('track-meta-box');
           const dock = doc.getElementById('player-dock');
-          if (disc && meta && dock) {
-            const dr = disc.getBoundingClientRect();
-            const mr = meta.getBoundingClientRect();
-            const pr = dock.getBoundingClientRect();
+          const targetDisc = (discViz && discViz.dataset.expanded === 'true') ? discViz : disc;
+          if (targetDisc) {
+            const dr = targetDisc.getBoundingClientRect();
             pushRect({ left: fRect.left + dr.left, top: fRect.top + dr.top, width: dr.width, height: dr.height }, 'ellipse', 0);
-            pushRect({ left: fRect.left + mr.left, top: fRect.top + mr.top, width: mr.width, height: mr.height }, 'roundrect', 12);
-            pushRect({ left: fRect.left + pr.left, top: fRect.top + pr.top, width: pr.width, height: pr.height }, 'roundrect', 12);
+            if (meta && !meta.hidden) {
+              const mr = meta.getBoundingClientRect();
+              pushRect({ left: fRect.left + mr.left, top: fRect.top + mr.top, width: mr.width, height: mr.height }, 'roundrect', 12);
+            }
+            if (dock && !dock.hidden) {
+              const pr = dock.getBoundingClientRect();
+              pushRect({ left: fRect.left + pr.left, top: fRect.top + pr.top, width: pr.width, height: pr.height }, 'roundrect', 12);
+            }
             return;
           }
         }
