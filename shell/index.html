@@ -2257,6 +2257,17 @@
         currentGeom = data;
         computeStageGeometry();
         setTimeout(() => syncWindowRegions(true), 50);
+      } else if (event === 'resume' && data) {
+        currentGeom = data;
+        document.documentElement.setAttribute('data-paused', 'false');
+        document.querySelectorAll('iframe.widget-frame').forEach((f) => {
+          try { f.contentDocument?.documentElement?.setAttribute('data-paused', 'false'); } catch (_) {}
+          window.__deskHost.syncFrameVisuals(f);
+        });
+        computeStageGeometry();
+        renderGridWidgets();
+        syncWindowRegions(true);
+        setTimeout(() => syncWindowRegions(true), 250);
       } else if (event === 'config' && data) {
         currentConfig = data;
         computeStageGeometry();

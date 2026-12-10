@@ -18,7 +18,7 @@ use std::collections::VecDeque;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 use system_ext::{ClipboardTracker, ShelfManager};
 use telemetry::TelemetryState;
 use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
@@ -33,11 +33,12 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use wry::dpi::{PhysicalPosition, PhysicalSize};
 use wry::http::{header, Response};
-use wry::{Rect, WebViewBuilder};
+use wry::{Rect, WebContext, WebViewBuilder};
 
 #[derive(Debug)]
 enum AppEvent {
     Tick,
+    SystemResume,
     WidgetsChanged,
     DesktopItemsChanged,
     IpcMessage(String),
@@ -154,6 +155,11 @@ fn main() {
     }
 
     let engine = Arc::new(WidgetEngine::discover());
+    let _ = std::env::set_current_dir(&engine.root_dir);
+    if args.iter().any(|a| a == "--autostart") {
+        win32_host::wait_for_desktop_shell(8000);
+    }
+
     let icon_cache = Arc::new(IconCache::new());
     let shelf_mgr = Arc::new(ShelfManager::new(&engine.root_dir));
     let mut loaded_cfg = AppConfig::load(&engine.root_dir);
@@ -215,12 +221,27 @@ fn main() {
         push_event(&menu_q, &menu_win, AppEvent::MenuCommand(event.id.0));
     })));
 
-    // Фоновый тик телеметрии / медиа / буфера обмена
+    // Фоновый тик телеметрии / медиа / буфера обмена + детектор пробуждения после сна
     let tick_q = Arc::clone(&queue);
     let tick_win = Arc::clone(&native_win);
-    thread::spawn(move || loop {
-        thread::sleep(Duration::from_secs(1));
-        push_event(&tick_q, &tick_win, AppEvent::Tick);
+    thread::spawn(move || {
+        let mut last_wall = SystemTime::now();
+        loop {
+            thread::sleep(Duration::from_secs(1));
+            let now = SystemTime::now();
+            let gap_sec = now.duration_since(last_wall).map(|d| d.as_secs()).unwrap_or(1);
+            last_wall = now;
+            if gap_sec > 4 {
+                push_event(&tick_q, &tick_win, AppEvent::SystemResume);
+                let q2 = Arc::clone(&tick_q);
+                let w2 = Arc::clone(&tick_win);
+                thread::spawn(move || {
+                    thread::sleep(Duration::from_millis(1500));
+                    push_event(&q2, &w2, AppEvent::SystemResume);
+                });
+            }
+            push_event(&tick_q, &tick_win, AppEvent::Tick);
+        }
     });
 
     // Фоновый Hot Reload для папки widgets/ и Desktop
@@ -255,7 +276,11 @@ fn main() {
     let ipc_q = Arc::clone(&queue);
     let ipc_win = Arc::clone(&native_win);
 
-    let webview = match WebViewBuilder::new()
+    let webview_data_dir = engine.root_dir.join("storage").join("webview2");
+    let _ = std::fs::create_dir_all(&webview_data_dir);
+    let mut web_context = WebContext::new(Some(webview_data_dir));
+
+    let webview = match WebViewBuilder::new_with_web_context(&mut web_context)
         .with_transparent(true)
         .with_bounds(Rect {
             position: PhysicalPosition::new(0, 0).into(),
@@ -356,12 +381,17 @@ fn main() {
     push_event(&queue, &native_win, AppEvent::Tick);
 
     let mut was_paused = false;
+    let mut tick_count: u64 = 0;
     let mut msg = MSG::default();
 
     unsafe {
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {
             let _ = TranslateMessage(&msg);
             DispatchMessageW(&msg);
+
+            if win32_host::take_resume_dirty() {
+                push_event(&queue, &native_win, AppEvent::SystemResume);
+            }
 
             if win32_host::take_geometry_dirty() {
                 geom = win32_host::query_primary_geometry(Some(native_win.hwnd));
@@ -384,11 +414,33 @@ fn main() {
                 let Some(ev) = ev else { break };
 
                 match ev {
-                    AppEvent::Tick => {
-                        let pause_enabled = app_config
+                    AppEvent::SystemResume => {
+                        geom = win32_host::query_primary_geometry(Some(native_win.hwnd));
+                        native_win.reattach_desktop(&geom);
+                        let hide_icons = app_config
                             .lock()
-                            .map(|c| c.pause_on_fullscreen)
+                            .map(|c| c.hide_windows_icons)
                             .unwrap_or(true);
+                        desktop_guard.ensure_synced(hide_icons);
+                        let _ = webview.set_bounds(Rect {
+                            position: PhysicalPosition::new(0, 0).into(),
+                            size: PhysicalSize::new(geom.mon_w as u32, geom.mon_h as u32).into(),
+                        });
+                        was_paused = false;
+                        if let Ok(g_str) = serde_json::to_string(&geom) {
+                            let script = format!("window.__deskDispatch && window.__deskDispatch('resume', {g_str});");
+                            let _ = webview.evaluate_script(&script);
+                        }
+                    }
+                    AppEvent::Tick => {
+                        tick_count = tick_count.wrapping_add(1);
+                        let (pause_enabled, hide_icons) = app_config
+                            .lock()
+                            .map(|c| (c.pause_on_fullscreen, c.hide_windows_icons))
+                            .unwrap_or((true, true));
+                        if tick_count % 5 == 0 {
+                            desktop_guard.ensure_synced(hide_icons);
+                        }
                         let occluded = pause_enabled && win32_host::is_desktop_occluded(native_win.hwnd, &geom);
 
                         if occluded {

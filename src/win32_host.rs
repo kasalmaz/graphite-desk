@@ -3,6 +3,7 @@ use std::ffi::c_void;
 use std::mem::size_of;
 use std::num::NonZeroIsize;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
+use std::sync::Mutex;
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{BOOL, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{
@@ -32,8 +33,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     LoadCursorW, PostMessageW, PostQuitMessage, RegisterClassExW, SetWindowLongPtrW, SetWindowPos,
     ShowWindow, CS_HREDRAW, CS_VREDRAW, GWL_EXSTYLE, GWLP_HWNDPARENT, HWND_BOTTOM, IDC_ARROW,
     SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW,
-    SW_HIDE, SW_SHOW, WINDOWPOS, WM_ACTIVATE, WM_APP, WM_CLOSE, WM_DESTROY, WM_DISPLAYCHANGE,
-    WM_DPICHANGED, WM_ERASEBKGND, WM_NCCALCSIZE, WM_SETFOCUS, WM_SETTINGCHANGE,
+    SW_HIDE, SW_SHOW, SW_SHOWNOACTIVATE, WINDOWPOS, WM_ACTIVATE, WM_APP, WM_CLOSE, WM_DESTROY,
+    WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ERASEBKGND, WM_NCCALCSIZE, WM_SETFOCUS, WM_SETTINGCHANGE,
     WM_WINDOWPOSCHANGING, WNDCLASSEXW, WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_EX_TOOLWINDOW,
     WS_POPUP, WS_VISIBLE,
 };
@@ -42,10 +43,14 @@ use wry::raw_window_handle::{
 };
 
 pub const WM_APP_WAKE: u32 = WM_APP + 1;
+const WM_POWERBROADCAST: u32 = 0x0218;
+const PBT_APMRESUMESUSPEND: usize = 0x0007;
+const PBT_APMRESUMEAUTOMATIC: usize = 0x0012;
 
 static GLOBAL_LISTVIEW: AtomicIsize = AtomicIsize::new(0);
 static SHOULD_RESTORE_ON_CRASH: AtomicBool = AtomicBool::new(false);
 static GEOMETRY_DIRTY: AtomicBool = AtomicBool::new(false);
+static RESUME_DIRTY: AtomicBool = AtomicBool::new(false);
 
 pub fn enable_per_monitor_dpi() {
     unsafe {
@@ -83,6 +88,21 @@ pub fn install_crash_restore_hooks() {
 
 pub fn take_geometry_dirty() -> bool {
     GEOMETRY_DIRTY.swap(false, Ordering::SeqCst)
+}
+
+pub fn take_resume_dirty() -> bool {
+    RESUME_DIRTY.swap(false, Ordering::SeqCst)
+}
+
+pub fn wait_for_desktop_shell(max_wait_ms: u64) {
+    let steps = (max_wait_ms / 250).max(1);
+    for _ in 0..steps {
+        let handles = find_desktop_handles();
+        if handles.progman.is_some() && handles.listview.is_some() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -262,12 +282,19 @@ pub fn close_existing_instance() {
     }
 }
 
-pub struct DesktopGuard {
+struct DesktopGuardInner {
     defview: Option<HWND>,
     listview: Option<HWND>,
     was_visible: bool,
+}
+
+pub struct DesktopGuard {
+    inner: Mutex<DesktopGuardInner>,
     hidden_by_us: AtomicBool,
 }
+
+unsafe impl Send for DesktopGuard {}
+unsafe impl Sync for DesktopGuard {}
 
 impl DesktopGuard {
     pub fn new() -> Self {
@@ -283,32 +310,73 @@ impl DesktopGuard {
         }
 
         Self {
-            defview: handles.defview,
-            listview: handles.listview,
-            was_visible,
+            inner: Mutex::new(DesktopGuardInner {
+                defview: handles.defview,
+                listview: handles.listview,
+                was_visible,
+            }),
             hidden_by_us: AtomicBool::new(false),
         }
     }
 
-    pub fn hide_icons(&self) -> bool {
-        if let Some(lv) = self.listview {
-            unsafe {
-                let _ = ShowWindow(lv, SW_HIDE);
+    fn apply_show_state(lv: HWND, dv: Option<HWND>, show: bool) {
+        unsafe {
+            let _ = ShowWindow(lv, if show { SW_SHOW } else { SW_HIDE });
+            let _ = RedrawWindow(
+                lv,
+                None,
+                HRGN::default(),
+                RDW_INVALIDATE | RDW_ERASE | RDW_UPDATENOW,
+            );
+            if let Some(d) = dv {
                 let _ = RedrawWindow(
-                    lv,
+                    d,
                     None,
                     HRGN::default(),
-                    RDW_INVALIDATE | RDW_ERASE | RDW_UPDATENOW,
+                    RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW,
                 );
-                if let Some(dv) = self.defview {
-                    let _ = RedrawWindow(
-                        dv,
-                        None,
-                        HRGN::default(),
-                        RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW,
-                    );
-                }
             }
+        }
+    }
+
+    pub fn ensure_synced(&self, should_hide: bool) {
+        let Ok(mut g) = self.inner.lock() else { return };
+        let valid = g
+            .listview
+            .map(|lv| unsafe { IsWindow(lv).as_bool() })
+            .unwrap_or(false);
+
+        if !valid {
+            let handles = find_desktop_handles();
+            if let Some(lv) = handles.listview {
+                let vis = unsafe { IsWindowVisible(lv).as_bool() };
+                g.defview = handles.defview;
+                g.listview = Some(lv);
+                if !g.was_visible {
+                    g.was_visible = vis;
+                }
+                GLOBAL_LISTVIEW.store(lv.0 as isize, Ordering::SeqCst);
+                SHOULD_RESTORE_ON_CRASH.store(g.was_visible, Ordering::SeqCst);
+            }
+        }
+
+        if let Some(lv) = g.listview {
+            let is_vis = unsafe { IsWindowVisible(lv).as_bool() };
+            if should_hide && is_vis {
+                Self::apply_show_state(lv, g.defview, false);
+                self.hidden_by_us.store(true, Ordering::SeqCst);
+            } else if !should_hide && !is_vis && self.hidden_by_us.load(Ordering::SeqCst) {
+                Self::apply_show_state(lv, g.defview, true);
+                self.hidden_by_us.store(false, Ordering::SeqCst);
+            }
+        }
+    }
+
+    pub fn hide_icons(&self) -> bool {
+        self.ensure_synced(true);
+        let Ok(g) = self.inner.lock() else { return false };
+        if let Some(lv) = g.listview {
+            Self::apply_show_state(lv, g.defview, false);
             self.hidden_by_us.store(true, Ordering::SeqCst);
             return true;
         }
@@ -316,24 +384,9 @@ impl DesktopGuard {
     }
 
     pub fn show_icons(&self) -> bool {
-        if let Some(lv) = self.listview {
-            unsafe {
-                let _ = ShowWindow(lv, SW_SHOW);
-                let _ = RedrawWindow(
-                    lv,
-                    None,
-                    HRGN::default(),
-                    RDW_INVALIDATE | RDW_ERASE | RDW_UPDATENOW,
-                );
-                if let Some(dv) = self.defview {
-                    let _ = RedrawWindow(
-                        dv,
-                        None,
-                        HRGN::default(),
-                        RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW,
-                    );
-                }
-            }
+        let Ok(g) = self.inner.lock() else { return false };
+        if let Some(lv) = g.listview {
+            Self::apply_show_state(lv, g.defview, true);
             self.hidden_by_us.store(false, Ordering::SeqCst);
             return true;
         }
@@ -341,8 +394,10 @@ impl DesktopGuard {
     }
 
     pub fn is_icons_hidden(&self) -> bool {
-        if let Some(lv) = self.listview {
-            return unsafe { !IsWindowVisible(lv).as_bool() };
+        if let Ok(g) = self.inner.lock() {
+            if let Some(lv) = g.listview {
+                return unsafe { !IsWindowVisible(lv).as_bool() };
+            }
         }
         self.hidden_by_us.load(Ordering::SeqCst)
     }
@@ -359,7 +414,8 @@ impl DesktopGuard {
 
 impl Drop for DesktopGuard {
     fn drop(&mut self) {
-        if self.was_visible {
+        let was_visible = self.inner.lock().map(|g| g.was_visible).unwrap_or(false);
+        if was_visible {
             let _ = self.show_icons();
         }
         SHOULD_RESTORE_ON_CRASH.store(false, Ordering::SeqCst);
@@ -465,6 +521,24 @@ impl NativeWindow {
             );
         }
     }
+
+    pub fn reattach_desktop(&self, geom: &MonitorGeometry) {
+        unsafe {
+            let handles = find_desktop_handles();
+            if let Some(pm) = handles.progman {
+                SetWindowLongPtrW(self.hwnd, GWLP_HWNDPARENT, pm.0 as isize);
+            }
+            enable_dwm_transparency(self.hwnd);
+            let _ = ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
+            self.reposition(geom);
+            let _ = RedrawWindow(
+                self.hwnd,
+                None,
+                HRGN::default(),
+                RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN | RDW_UPDATENOW,
+            );
+        }
+    }
 }
 
 impl HasWindowHandle for NativeWindow {
@@ -500,6 +574,13 @@ unsafe extern "system" fn host_wnd_proc(
         WM_DISPLAYCHANGE | WM_DPICHANGED | WM_SETTINGCHANGE => {
             GEOMETRY_DIRTY.store(true, Ordering::SeqCst);
             let _ = PostMessageW(hwnd, WM_APP_WAKE, WPARAM(0), LPARAM(0));
+        }
+        WM_POWERBROADCAST => {
+            if w_param.0 == PBT_APMRESUMESUSPEND || w_param.0 == PBT_APMRESUMEAUTOMATIC {
+                RESUME_DIRTY.store(true, Ordering::SeqCst);
+                GEOMETRY_DIRTY.store(true, Ordering::SeqCst);
+                let _ = PostMessageW(hwnd, WM_APP_WAKE, WPARAM(0), LPARAM(0));
+            }
         }
         WM_DESTROY => {
             PostQuitMessage(0);

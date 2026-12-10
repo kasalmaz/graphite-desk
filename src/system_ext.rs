@@ -458,7 +458,7 @@ pub fn set_autostart(enable: bool) -> Result<(), String> {
 
         let res = if enable {
             let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-            let val = format!("\"{}\"", exe.display());
+            let val = format!("\"{}\" --autostart", exe.display());
             let wide: Vec<u16> = val.encode_utf16().chain(std::iter::once(0)).collect();
             let bytes = std::slice::from_raw_parts(wide.as_ptr() as *const u8, wide.len() * 2);
             RegSetValueExW(hkey, w!("GraphiteDesk"), 0, REG_SZ, Some(bytes))
