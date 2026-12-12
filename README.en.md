@@ -29,9 +29,15 @@ The default layout uses a `12×8` grid, and you can adjust its density anywhere 
 | Calendar & countdown (`countdown`) | Current month grid and day counter to a target date (off by default, enable in Settings). |
 | App dock (`app-dock`) | Slide-out bar on the left or right edge pulling shell icons from your Desktop shortcuts. Lets you drag items into custom folders or hide entries you do not need. |
 
+## Color themes
+
+The Appearance tab comes with 7 presets ranging from Matte Graphite and pure OLED to a light theme. You can tune hue, saturation, brightness, card tint, and border contrast by hand, or click "Match wallpaper" to pull three palette options from your current Windows background. Custom setups can be saved as personal profiles or shared via a `GD1:...` code.
+
 ## Download and run
 
-Prebuilt binaries are in **Releases** (`GraphiteDesk-v1.0-win64.zip`). Extract the archive anywhere and run `GraphiteDesk.exe`. Administrator rights are not required.
+Prebuilt binaries are in [Releases](https://github.com/kasalmaz/graphite-desk/releases/latest) (`GraphiteDesk-v1.0-win64.zip`). Extract the archive anywhere and run `GraphiteDesk.exe`. Administrator rights are not required.
+
+Because the executable is not signed with a commercial certificate, Windows SmartScreen may show a warning on the first launch — click "More info" → "Run anyway".
 
 Requirements: Windows 10 (1903+) or Windows 11 x64 and Microsoft Edge WebView2 Runtime (already preinstalled on Windows 11). Keep `WebView2Loader.dll` in the same folder as `GraphiteDesk.exe`.
 
