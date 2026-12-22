@@ -36,7 +36,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SW_HIDE, SW_SHOW, SW_SHOWNOACTIVATE, WINDOWPOS, WM_ACTIVATE, WM_APP, WM_CLOSE, WM_DESTROY,
     WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ERASEBKGND, WM_NCCALCSIZE, WM_SETFOCUS, WM_SETTINGCHANGE,
     WM_WINDOWPOSCHANGING, WNDCLASSEXW, WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_EX_TOOLWINDOW,
-    WS_POPUP, WS_VISIBLE,
+    WS_EX_TRANSPARENT, WS_POPUP, WS_VISIBLE,
 };
 use wry::raw_window_handle::{
     HandleError, HasWindowHandle, RawWindowHandle, Win32WindowHandle, WindowHandle,
@@ -711,13 +711,27 @@ pub fn is_desktop_occluded(our_hwnd: HWND, mon: &MonitorGeometry) -> bool {
             return false;
         }
 
+        let ex_style = GetWindowLongPtrW(fg, GWL_EXSTYLE) as u32;
+        if (ex_style & WS_EX_TRANSPARENT.0) != 0 {
+            return false;
+        }
+
         let mut buf = [0u16; 64];
         let len = GetClassNameW(fg, &mut buf);
         if len > 0 {
             let cls = String::from_utf16_lossy(&buf[..len as usize]);
             if matches!(
                 cls.as_str(),
-                "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
+                "Progman"
+                    | "WorkerW"
+                    | "Shell_TrayWnd"
+                    | "Shell_SecondaryTrayWnd"
+                    | "XamlExplorerHostIslandWindow"
+                    | "MultitaskingViewFrame"
+                    | "TaskSwitcherWnd"
+                    | "TaskSwitcherOverlayWnd"
+                    | "ForegroundStaging"
+                    | "Windows.UI.Core.CoreWindow"
             ) {
                 return false;
             }

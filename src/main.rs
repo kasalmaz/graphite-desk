@@ -273,7 +273,7 @@ fn main() {
         let mut elapsed_ms: u64 = 0;
         loop {
             let is_occ = tick_occ.load(Ordering::Relaxed);
-            let step_ms: u64 = if is_occ { 300 } else { 1000 };
+            let step_ms: u64 = if is_occ { 150 } else { 1000 };
             thread::sleep(Duration::from_millis(step_ms));
             elapsed_ms = elapsed_ms.saturating_add(step_ms);
 
