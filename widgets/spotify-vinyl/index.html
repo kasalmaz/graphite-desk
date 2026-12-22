@@ -427,6 +427,7 @@
     let smoothLevel = 0;
     let audioActive = false;
     let rafId = null;
+    let lastDrawTs = 0;
     let wavePhase = 0;
     let currentDiscRatio = 0.84;
     let resizeRegionTimer = null;
@@ -497,6 +498,7 @@
         return;
       }
       const img = new Image();
+      img.crossOrigin = 'anonymous';
       img.onload = () => {
         try {
           const ctx = glowCanvas.getContext('2d');
@@ -555,9 +557,8 @@
 
     function resizeEqCanvas() {
       const rect = discVizBox.getBoundingClientRect();
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const w = Math.max(1, Math.round(rect.width * dpr));
-      const h = Math.max(1, Math.round(rect.height * dpr));
+      const w = Math.max(1, Math.round(rect.width));
+      const h = Math.max(1, Math.round(rect.height));
       if (eqCanvas.width !== w || eqCanvas.height !== h) {
         eqCanvas.width = w;
         eqCanvas.height = h;
@@ -610,7 +611,7 @@
           wavePhase += 0.022 + bassVal * 0.025;
         }
         const waveRgb = adaptVizRgbForTone(pickColorRgb(cfg.eq_color));
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const dpr = 1;
         const maxSwing = Math.max(4, boxRadius - discRadius - 4 * dpr);
         const baseR = discRadius + 2.5 * dpr;
 
@@ -652,7 +653,17 @@
       }
     }
 
-    function tickAnimation() {
+    function tickAnimation(now = 0) {
+      if (document.documentElement.getAttribute('data-paused') === 'true') {
+        rafId = null;
+        return;
+      }
+      if (now && now - lastDrawTs < 32) {
+        rafId = requestAnimationFrame(tickAnimation);
+        return;
+      }
+      lastDrawTs = now || performance.now();
+
       let maxEnergy = 0;
       for (let i = 0; i < 24; i++) {
         const t = audioActive ? targetBands[i] : 0;
@@ -678,7 +689,7 @@
     }
 
     function ensureAnimating() {
-      if (!rafId) {
+      if (!rafId && document.documentElement.getAttribute('data-paused') !== 'true') {
         rafId = requestAnimationFrame(tickAnimation);
       }
     }

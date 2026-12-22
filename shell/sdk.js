@@ -261,7 +261,7 @@
         }
       }
 
-      const blur = isAcrylic ? 'blur(22px) saturate(118%)' : isMatte ? 'blur(16px)' : 'none';
+      const blur = isAcrylic ? 'blur(22px) saturate(118%)' : 'none';
 
       return {
         tone: t.tone,

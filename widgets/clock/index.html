@@ -425,7 +425,14 @@
       }
     });
 
+    DeskAPI.onTick(() => {
+      renderClock();
+    });
+
     setInterval(() => {
+      if (document.documentElement.getAttribute('data-paused') === 'true' && !focusRunning) {
+        return;
+      }
       renderClock();
       if (focusRunning && focusRemainSec > 0) {
         focusRemainSec -= 1;

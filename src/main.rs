@@ -18,6 +18,7 @@ use serde_json::{json, Value};
 use std::borrow::Cow;
 use std::collections::VecDeque;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, SystemTime};
@@ -40,6 +41,7 @@ use wry::{Rect, WebContext, WebViewBuilder};
 #[derive(Debug)]
 enum AppEvent {
     Tick,
+    CheckWake,
     SystemResume,
     WidgetsChanged,
     DesktopItemsChanged,
@@ -254,6 +256,7 @@ fn main() {
         .ok();
 
     let queue: Arc<Mutex<VecDeque<AppEvent>>> = Arc::new(Mutex::new(VecDeque::new()));
+    let occluded_flag = Arc::new(AtomicBool::new(false));
 
     let menu_q = Arc::clone(&queue);
     let menu_win = Arc::clone(&native_win);
@@ -264,10 +267,16 @@ fn main() {
     // Фоновый тик телеметрии / медиа / буфера обмена + детектор пробуждения после сна
     let tick_q = Arc::clone(&queue);
     let tick_win = Arc::clone(&native_win);
+    let tick_occ = Arc::clone(&occluded_flag);
     thread::spawn(move || {
         let mut last_wall = SystemTime::now();
+        let mut elapsed_ms: u64 = 0;
         loop {
-            thread::sleep(Duration::from_secs(1));
+            let is_occ = tick_occ.load(Ordering::Relaxed);
+            let step_ms: u64 = if is_occ { 300 } else { 1000 };
+            thread::sleep(Duration::from_millis(step_ms));
+            elapsed_ms = elapsed_ms.saturating_add(step_ms);
+
             let now = SystemTime::now();
             let gap_sec = now.duration_since(last_wall).map(|d| d.as_secs()).unwrap_or(1);
             last_wall = now;
@@ -280,7 +289,13 @@ fn main() {
                     push_event(&q2, &w2, AppEvent::SystemResume);
                 });
             }
-            push_event(&tick_q, &tick_win, AppEvent::Tick);
+
+            if elapsed_ms >= 1000 {
+                elapsed_ms = 0;
+                push_event(&tick_q, &tick_win, AppEvent::Tick);
+            } else if is_occ {
+                push_event(&tick_q, &tick_win, AppEvent::CheckWake);
+            }
         }
     });
 
@@ -289,12 +304,16 @@ fn main() {
     let watch_shelf = Arc::clone(&shelf_mgr);
     let watch_q = Arc::clone(&queue);
     let watch_win = Arc::clone(&native_win);
+    let watch_occ = Arc::clone(&occluded_flag);
     thread::spawn(move || {
         let mut last_w = watch_eng.widgets_fingerprint();
         let mut last_d = watch_eng.desktop_fingerprint();
         let mut last_s = watch_shelf.shelf_fingerprint();
         loop {
-            thread::sleep(Duration::from_secs(2));
+            thread::sleep(Duration::from_secs(3));
+            if watch_occ.load(Ordering::Relaxed) {
+                continue;
+            }
             let cur_w = watch_eng.widgets_fingerprint();
             if cur_w != last_w {
                 last_w = cur_w;
@@ -313,14 +332,22 @@ fn main() {
         }
     });
 
-    // Поток отправки спектра звука для эквалайзера (~30 FPS только пока играет музыка)
+    // Поток отправки спектра звука для эквалайзера (~25 FPS только пока включён и играет музыка)
     let viz_ref = Arc::clone(&audio_viz);
     let viz_q = Arc::clone(&queue);
     let viz_win = Arc::clone(&native_win);
     thread::spawn(move || {
         let mut prev_active = false;
         loop {
-            thread::sleep(Duration::from_millis(33));
+            if !viz_ref.is_enabled() {
+                if prev_active {
+                    prev_active = false;
+                    push_audio_frame(&viz_q, &viz_win, AudioFrame::default());
+                }
+                thread::sleep(Duration::from_millis(250));
+                continue;
+            }
+            thread::sleep(Duration::from_millis(40));
             let frame = viz_ref.snapshot();
             if frame.active || prev_active {
                 prev_active = frame.active;
@@ -334,6 +361,7 @@ fn main() {
     let proto_cfg = Arc::clone(&app_config);
     let proto_icons = Arc::clone(&icon_cache);
     let proto_shelf = Arc::clone(&shelf_mgr);
+    let proto_media = Arc::clone(&media_ctrl);
     let proto_hwnd_raw = native_win.hwnd.0 as isize;
 
     let ipc_q = Arc::clone(&queue);
@@ -406,6 +434,18 @@ fn main() {
                 return respond_with(200, "application/json; charset=utf-8", Cow::Owned(json_bytes));
             }
 
+            if path == "/api/media/cover" {
+                if let Some((bytes, mime)) = proto_media.current_cover() {
+                    return Response::builder()
+                        .status(200)
+                        .header(header::CONTENT_TYPE, mime)
+                        .header(header::CACHE_CONTROL, "public, max-age=3600")
+                        .body(Cow::Owned(bytes))
+                        .unwrap_or_else(|_| Response::new(Cow::Borrowed(&[] as &[u8])));
+                }
+                return respond_with(404, "text/plain; charset=utf-8", Cow::Borrowed(b"Cover not found"));
+            }
+
             if let Some(rel) = path.strip_prefix("/shell/") {
                 if let Some((bytes, mime)) = proto_engine.read_asset("shell", rel) {
                     return respond_with(200, mime, Cow::Owned(bytes));
@@ -444,6 +484,8 @@ fn main() {
     push_event(&queue, &native_win, AppEvent::Tick);
 
     let mut was_paused = false;
+    let mut occluded_streak: u8 = 0;
+    let mut webview_hidden = false;
     let mut tick_count: u64 = 0;
     let mut msg = MSG::default();
 
@@ -478,6 +520,13 @@ fn main() {
 
                 match ev {
                     AppEvent::SystemResume => {
+                        occluded_streak = 0;
+                        occluded_flag.store(false, Ordering::Relaxed);
+                        media_ctrl.set_paused(false);
+                        if webview_hidden {
+                            let _ = webview.set_visible(true);
+                            webview_hidden = false;
+                        }
                         geom = win32_host::query_primary_geometry(Some(native_win.hwnd));
                         native_win.reattach_desktop(&geom);
                         let hide_icons = app_config
@@ -495,6 +544,26 @@ fn main() {
                             let _ = webview.evaluate_script(&script);
                         }
                     }
+                    AppEvent::CheckWake => {
+                        if !webview_hidden && !was_paused {
+                            continue;
+                        }
+                        let pause_enabled = app_config
+                            .lock()
+                            .map(|c| c.pause_on_fullscreen)
+                            .unwrap_or(true);
+                        let occluded = pause_enabled && win32_host::is_desktop_occluded(native_win.hwnd, &geom);
+                        if !occluded {
+                            occluded_streak = 0;
+                            occluded_flag.store(false, Ordering::Relaxed);
+                            media_ctrl.set_paused(false);
+                            if webview_hidden {
+                                let _ = webview.set_visible(true);
+                                webview_hidden = false;
+                            }
+                            push_event(&queue, &native_win, AppEvent::Tick);
+                        }
+                    }
                     AppEvent::Tick => {
                         tick_count = tick_count.wrapping_add(1);
                         let (pause_enabled, hide_icons, need_viz) = app_config
@@ -508,15 +577,29 @@ fn main() {
                         audio_viz.set_enabled(!occluded && need_viz);
 
                         if occluded {
+                            occluded_streak = occluded_streak.saturating_add(1);
+                            occluded_flag.store(true, Ordering::Relaxed);
+                            media_ctrl.set_paused(true);
                             if !was_paused {
                                 was_paused = true;
                                 let _ = webview.evaluate_script(
                                     "window.__deskDispatch && window.__deskDispatch('tick', {\"paused\": true});",
                                 );
                             }
+                            if !webview_hidden && occluded_streak >= 2 {
+                                let _ = webview.set_visible(false);
+                                webview_hidden = true;
+                            }
                             continue;
                         }
 
+                        occluded_streak = 0;
+                        occluded_flag.store(false, Ordering::Relaxed);
+                        media_ctrl.set_paused(false);
+                        if webview_hidden {
+                            let _ = webview.set_visible(true);
+                            webview_hidden = false;
+                        }
                         was_paused = false;
                         let media_snap = media_ctrl.snapshot();
                         let sys_snap = telemetry.snapshot();
@@ -552,7 +635,7 @@ fn main() {
                         );
                     }
                     AppEvent::AudioFrame(frame) => {
-                        if !was_paused {
+                        if !was_paused && !webview_hidden {
                             if let Ok(json_str) = serde_json::to_string(&frame) {
                                 let script = format!(
                                     "window.__deskDispatch && window.__deskDispatch('audio', {json_str});"
@@ -567,11 +650,25 @@ fn main() {
                             PostQuitMessage(0);
                         }
                         "open_settings" => {
+                            occluded_streak = 0;
+                            occluded_flag.store(false, Ordering::Relaxed);
+                            media_ctrl.set_paused(false);
+                            if webview_hidden {
+                                let _ = webview.set_visible(true);
+                                webview_hidden = false;
+                            }
                             let _ = webview.evaluate_script(
                                 "window.__deskDispatch && window.__deskDispatch('open_settings', {});",
                             );
                         }
                         "edit_layout" => {
+                            occluded_streak = 0;
+                            occluded_flag.store(false, Ordering::Relaxed);
+                            media_ctrl.set_paused(false);
+                            if webview_hidden {
+                                let _ = webview.set_visible(true);
+                                webview_hidden = false;
+                            }
                             win32_host::apply_window_regions(native_win.hwnd, &[], geom.scale_factor, true);
                             let _ = webview.evaluate_script(
                                 "window.__deskDispatch && window.__deskDispatch('edit_layout', {});",

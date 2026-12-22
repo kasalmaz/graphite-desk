@@ -60,7 +60,7 @@ impl AudioVisualizer {
 
         thread::spawn(move || {
             let hr = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-            let should_uninit = hr.is_ok();
+            let _should_uninit = hr.is_ok();
 
             loop {
                 if !enabled_bg.load(Ordering::Relaxed) {
@@ -80,7 +80,7 @@ impl AudioVisualizer {
             }
 
             #[allow(unreachable_code)]
-            if should_uninit {
+            if _should_uninit {
                 unsafe {
                     CoUninitialize();
                 }
@@ -92,6 +92,10 @@ impl AudioVisualizer {
 
     pub fn set_enabled(&self, on: bool) {
         self.enabled.store(on, Ordering::Relaxed);
+    }
+
+    pub fn is_enabled(&self) -> bool {
+        self.enabled.load(Ordering::Relaxed)
     }
 
     pub fn snapshot(&self) -> AudioFrame {
@@ -217,7 +221,7 @@ fn run_loopback_session(enabled: &AtomicBool, latest: &Mutex<AudioFrame>) {
                 }
             }
 
-            thread::sleep(Duration::from_millis(25));
+            thread::sleep(Duration::from_millis(33));
         }
     }
 }

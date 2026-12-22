@@ -396,8 +396,8 @@
       background: var(--desk-drawer);
       border: 1px solid var(--desk-edge);
       box-shadow: inset 0 1px 0 var(--desk-specular);
-      backdrop-filter: blur(22px);
-      -webkit-backdrop-filter: blur(22px);
+      backdrop-filter: var(--desk-blur);
+      -webkit-backdrop-filter: var(--desk-blur);
       z-index: 320;
       display: flex;
       flex-direction: column;
@@ -1834,6 +1834,9 @@
     }
 
     function syncWindowRegions(force = false) {
+      if (!force && document.documentElement.getAttribute('data-paused') === 'true') {
+        return;
+      }
       const surface = window.__deskHost.getSurface();
       const needFull =
         surface !== 'cutout' ||
@@ -3303,7 +3306,11 @@
       } catch (_) {}
 
       await Promise.all([loadWidgets(false), loadDesktopItems()]);
-      setInterval(() => syncWindowRegions(false), 750);
+      setInterval(() => {
+        if (document.documentElement.getAttribute('data-paused') === 'true') return;
+        if (window.__deskHost.getSurface() !== 'cutout' && lastRegionKey === 'FULL') return;
+        syncWindowRegions(false);
+      }, 750);
     }
 
     boot();

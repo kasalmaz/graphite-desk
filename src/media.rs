@@ -1,5 +1,5 @@
-use base64::{engine::general_purpose::STANDARD, Engine as _};
 use serde::Serialize;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -34,6 +34,8 @@ pub enum MediaCommand {
 
 pub struct MediaController {
     snapshot: Arc<Mutex<MediaSnapshot>>,
+    cover: Arc<Mutex<Option<(u64, Vec<u8>, String)>>>,
+    paused: Arc<AtomicBool>,
     tx: Sender<MediaCommand>,
 }
 
@@ -41,6 +43,10 @@ impl MediaController {
     pub fn start() -> Self {
         let snapshot = Arc::new(Mutex::new(MediaSnapshot::default()));
         let snapshot_bg = Arc::clone(&snapshot);
+        let cover: Arc<Mutex<Option<(u64, Vec<u8>, String)>>> = Arc::new(Mutex::new(None));
+        let cover_bg = Arc::clone(&cover);
+        let paused = Arc::new(AtomicBool::new(false));
+        let paused_bg = Arc::clone(&paused);
         let (tx, rx) = mpsc::channel::<MediaCommand>();
 
         thread::spawn(move || {
@@ -51,8 +57,19 @@ impl MediaController {
             let mut manager: Option<GlobalSystemMediaTransportControlsSessionManager> = None;
             let mut cached_key: String = String::new();
             let mut cached_cover: Option<String> = None;
+            let mut cover_rev: u64 = 0;
 
             loop {
+                let mut pending_cmds = Vec::new();
+                while let Ok(cmd) = rx.try_recv() {
+                    pending_cmds.push(cmd);
+                }
+
+                if paused_bg.load(Ordering::Relaxed) && pending_cmds.is_empty() {
+                    thread::sleep(Duration::from_millis(500));
+                    continue;
+                }
+
                 if manager.is_none() {
                     manager = GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
                         .ok()
@@ -61,7 +78,7 @@ impl MediaController {
 
                 let active_session = manager.as_ref().and_then(pick_session);
 
-                while let Ok(cmd) = rx.try_recv() {
+                for cmd in pending_cmds {
                     if let Some(ref session) = active_session {
                         match cmd {
                             MediaCommand::PlayPause => {
@@ -90,10 +107,21 @@ impl MediaController {
                 }
 
                 let next_snap = match active_session {
-                    Some(ref session) => read_session_snapshot(session, &mut cached_key, &mut cached_cover),
+                    Some(ref session) => read_session_snapshot(
+                        session,
+                        &mut cached_key,
+                        &mut cached_cover,
+                        &mut cover_rev,
+                        &cover_bg,
+                    ),
                     None => {
-                        cached_key.clear();
-                        cached_cover = None;
+                        if !cached_key.is_empty() || cached_cover.is_some() {
+                            cached_key.clear();
+                            cached_cover = None;
+                            if let Ok(mut cg) = cover_bg.lock() {
+                                *cg = None;
+                            }
+                        }
                         MediaSnapshot::default()
                     }
                 };
@@ -102,7 +130,7 @@ impl MediaController {
                     *guard = next_snap;
                 }
 
-                thread::sleep(Duration::from_millis(450));
+                thread::sleep(Duration::from_millis(600));
             }
 
             #[allow(unreachable_code)]
@@ -111,7 +139,12 @@ impl MediaController {
             }
         });
 
-        Self { snapshot, tx }
+        Self {
+            snapshot,
+            cover,
+            paused,
+            tx,
+        }
     }
 
     pub fn snapshot(&self) -> MediaSnapshot {
@@ -119,6 +152,17 @@ impl MediaController {
             .lock()
             .map(|g| g.clone())
             .unwrap_or_default()
+    }
+
+    pub fn current_cover(&self) -> Option<(Vec<u8>, String)> {
+        self.cover
+            .lock()
+            .ok()
+            .and_then(|g| g.as_ref().map(|(_, bytes, mime)| (bytes.clone(), mime.clone())))
+    }
+
+    pub fn set_paused(&self, paused: bool) {
+        self.paused.store(paused, Ordering::Relaxed);
     }
 
     pub fn send(&self, cmd: MediaCommand) {
@@ -149,6 +193,8 @@ fn read_session_snapshot(
     session: &GlobalSystemMediaTransportControlsSession,
     cached_key: &mut String,
     cached_cover: &mut Option<String>,
+    cover_rev: &mut u64,
+    cover_store: &Mutex<Option<(u64, Vec<u8>, String)>>,
 ) -> MediaSnapshot {
     let source = session
         .SourceAppUserModelId()
@@ -183,10 +229,22 @@ fn read_session_snapshot(
             let key = format!("{title}||{artist}||{album}");
             if key != *cached_key {
                 *cached_key = key;
-                *cached_cover = props
+                let fetched = props
                     .Thumbnail()
                     .ok()
-                    .and_then(|thumb| read_thumbnail_data_url(&thumb));
+                    .and_then(|thumb| read_thumbnail_bytes(&thumb));
+                if let Some((bytes, mime)) = fetched {
+                    *cover_rev = cover_rev.wrapping_add(1);
+                    if let Ok(mut cg) = cover_store.lock() {
+                        *cg = Some((*cover_rev, bytes, mime));
+                    }
+                    *cached_cover = Some(format!("/api/media/cover?v={}", *cover_rev));
+                } else {
+                    if let Ok(mut cg) = cover_store.lock() {
+                        *cg = None;
+                    }
+                    *cached_cover = None;
+                }
             }
         }
     }
@@ -204,9 +262,9 @@ fn read_session_snapshot(
     }
 }
 
-fn read_thumbnail_data_url(
+fn read_thumbnail_bytes(
     thumb: &windows::Storage::Streams::IRandomAccessStreamReference,
-) -> Option<String> {
+) -> Option<(Vec<u8>, String)> {
     let stream = thumb.OpenReadAsync().ok()?.get().ok()?;
     let size = stream.Size().ok()?;
     if size == 0 || size > 2 * 1024 * 1024 {
@@ -232,5 +290,5 @@ fn read_thumbnail_data_url(
 
     let mut buf = vec![0u8; loaded as usize];
     reader.ReadBytes(&mut buf).ok()?;
-    Some(format!("data:{};base64,{}", mime, STANDARD.encode(&buf)))
+    Some((buf, mime))
 }

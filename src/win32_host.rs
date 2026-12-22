@@ -723,10 +723,6 @@ pub fn is_desktop_occluded(our_hwnd: HWND, mon: &MonitorGeometry) -> bool {
             }
         }
 
-        if IsZoomed(fg).as_bool() {
-            return true;
-        }
-
         let mut rect = RECT::default();
         if GetWindowRect(fg, &mut rect).is_ok() {
             let inter_l = rect.left.max(mon.mon_x);
@@ -736,8 +732,14 @@ pub fn is_desktop_occluded(our_hwnd: HWND, mon: &MonitorGeometry) -> bool {
             let iw = (inter_r - inter_l).max(0) as i64;
             let ih = (inter_b - inter_t).max(0) as i64;
             let mon_area = (mon.mon_w as i64) * (mon.mon_h as i64);
-            if mon_area > 0 && (iw * ih * 100) / mon_area >= 92 {
-                return true;
+            if mon_area > 0 {
+                let coverage_pct = (iw * ih * 100) / mon_area;
+                if coverage_pct >= 92 {
+                    return true;
+                }
+                if IsZoomed(fg).as_bool() && coverage_pct >= 70 {
+                    return true;
+                }
             }
         }
 

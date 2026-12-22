@@ -40,6 +40,7 @@ pub struct TelemetryState {
     has_prev: bool,
     disk_tick_counter: u32,
     cached_disks: Vec<DiskSnapshot>,
+    audio_endpoint: Option<IAudioEndpointVolume>,
 }
 
 fn ft_to_u64(ft: FILETIME) -> u64 {
@@ -118,9 +119,33 @@ impl TelemetryState {
             has_prev: false,
             disk_tick_counter: 0,
             cached_disks: query_disks(),
+            audio_endpoint: get_audio_endpoint(),
         };
         let _ = s.read_cpu();
         s
+    }
+
+    fn ensure_audio_endpoint(&mut self) -> Option<&IAudioEndpointVolume> {
+        if self.audio_endpoint.is_none() {
+            self.audio_endpoint = get_audio_endpoint();
+        }
+        self.audio_endpoint.as_ref()
+    }
+
+    fn read_audio_volume(&mut self) -> (bool, u8) {
+        for _ in 0..2 {
+            if let Some(ep) = self.ensure_audio_endpoint() {
+                unsafe {
+                    if let (Ok(muted), Ok(scalar)) = (ep.GetMute(), ep.GetMasterVolumeLevelScalar()) {
+                        return (muted.as_bool(), (scalar * 100.0).round().clamp(0.0, 100.0) as u8);
+                    }
+                }
+                self.audio_endpoint = None;
+            } else {
+                break;
+            }
+        }
+        (false, 0)
     }
 
     fn read_cpu(&mut self) -> u8 {
@@ -184,15 +209,7 @@ impl TelemetryState {
 
         let uptime_minutes = unsafe { GetTickCount64() / 60_000 };
 
-        let (is_muted, volume_percent) = if let Some(ep) = get_audio_endpoint() {
-            unsafe {
-                let muted = ep.GetMute().map(|b| b.as_bool()).unwrap_or(false);
-                let scalar = ep.GetMasterVolumeLevelScalar().unwrap_or(0.0);
-                (muted, (scalar * 100.0).round().clamp(0.0, 100.0) as u8)
-            }
-        } else {
-            (false, 0)
-        };
+        let (is_muted, volume_percent) = self.read_audio_volume();
 
         self.disk_tick_counter = self.disk_tick_counter.wrapping_add(1);
         if self.disk_tick_counter % 15 == 0 {
@@ -214,23 +231,40 @@ impl TelemetryState {
         }
     }
 
-    pub fn toggle_mute(&self) -> bool {
-        if let Some(ep) = get_audio_endpoint() {
-            unsafe {
-                let current = ep.GetMute().map(|b| b.as_bool()).unwrap_or(false);
-                let next = !current;
-                let _ = ep.SetMute(next, std::ptr::null());
-                return next;
+    pub fn toggle_mute(&mut self) -> bool {
+        for _ in 0..2 {
+            if let Some(ep) = self.ensure_audio_endpoint() {
+                unsafe {
+                    if let Ok(current) = ep.GetMute() {
+                        let next = !current.as_bool();
+                        if ep.SetMute(next, std::ptr::null()).is_ok() {
+                            return next;
+                        }
+                    }
+                }
+                self.audio_endpoint = None;
+            } else {
+                break;
             }
         }
         false
     }
 
-    pub fn set_volume(&self, percent: u8) -> u8 {
+    pub fn set_volume(&mut self, percent: u8) -> u8 {
         let clamped = percent.min(100);
-        if let Some(ep) = get_audio_endpoint() {
-            unsafe {
-                let _ = ep.SetMasterVolumeLevelScalar(clamped as f32 / 100.0, std::ptr::null());
+        for _ in 0..2 {
+            if let Some(ep) = self.ensure_audio_endpoint() {
+                unsafe {
+                    if ep
+                        .SetMasterVolumeLevelScalar(clamped as f32 / 100.0, std::ptr::null())
+                        .is_ok()
+                    {
+                        return clamped;
+                    }
+                }
+                self.audio_endpoint = None;
+            } else {
+                break;
             }
         }
         clamped
